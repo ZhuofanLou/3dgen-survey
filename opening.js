@@ -3,8 +3,9 @@
 (() => {
  const video=document.getElementById('cover');
  const net=navigator.connection;
- const small=matchMedia('(max-width:760px)').matches||net?.saveData||/2g|3g/.test(net?.effectiveType)||(net?.downlink>0&&net.downlink<3);
- const size=small?'small':'cover';
+ // Device width and an estimated connection speed are unreliable predictors of detail.
+ const conserve=net?.saveData||/^(slow-)?2g$/.test(net?.effectiveType);
+ const size=conserve?'small':'cover';
  const base='assets/preview/';
  window.previewFilm=id=>base+id+'-'+size+'.mp4';
  const normal=window.previewFilm('parallax');
@@ -15,9 +16,19 @@
   video.poster=poster;video.src=normal;return
  }
  const controller=new AbortController(),options={signal:controller.signal};
- const type='video/mp4; codecs="avc1.64001f"';
+ const type='video/mp4; codecs="avc1.640028"';
  const canStream=location.protocol!=='file:'&&window.MediaSource?.isTypeSupported?.(type)&&window.ReadableStream;
  const queue=[];
+ let inlineBytes=0,prefetch;
+ function nextSize(){
+  if(conserve)return 'small';
+  // Use measured delivery of the opening shot, excluding the wait for GitHub.
+  const nav=performance.getEntriesByType('navigation')[0];
+  const start=nav?.responseStart||0;
+  const elapsed=(nav?.responseEnd||performance.now())-start;
+  const mbps=inlineBytes*8/(1000*elapsed);
+  return start&&elapsed>0&&mbps<3.8?'cover':'hd'
+ }
  let source,buffer,objectURL,finished=false,live=true,remote=false,changed=false,active=true;
  function play(){
   const p=video.play();
@@ -59,6 +70,14 @@
    buffer.appendBuffer(chunk)
   }catch{fail()}
  }
+ // Start the next request before the last in-page fragments arrive. Keep
+ // their decode order even when the continuation is already cached.
+ function warmTail(){
+  if(!prefetch&&!document.hidden){
+   const rendition=nextSize();
+   prefetch=fetch(base+'next-'+rendition+'.mp4',{signal:controller.signal,priority:'low'}).catch(()=>null)
+  }
+ }
  async function continueFilm(){
   if(!live||remote)return;
   if(document.hidden){
@@ -66,8 +85,9 @@
   }
   remote=true;
   try{
-   const r=await fetch(base+'next-'+size+'.mp4',{signal:controller.signal});
-   if(!r.ok||!r.body)throw Error('Video unavailable');
+   warmTail();
+   const r=await prefetch;
+   if(!r?.ok||!r.body)throw Error('Video unavailable');
    const reader=r.body.getReader();
    let pending=0;
    while(live){
@@ -86,9 +106,11 @@
    const raw=atob(str);bytes=new Uint8Array(raw.length);
    for(let n=0;n<bytes.length;n++)bytes[n]=raw.charCodeAt(n)
   }
+  inlineBytes+=bytes.length;
   queue.push({bytes,tail:false});
   if(canStream){
    flush();
+   if(inlineBytes>=520000&&(nextSize()==='hd'||inlineBytes>=780000))warmTail();
    if(last)continueFilm()
   }else if(last){
    // Local file previews and browsers without MediaSource still play the first

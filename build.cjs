@@ -13,7 +13,7 @@ function bundle(type,names) {
 }
 bundle('css','site compare motion library tour chapters');
 bundle('js','data static-data exhibit car-view site compare motion library avatar-lab face-lab scene-lab chapters');
-// Inline the 4.5-second first shot in half-second fragments. Browsers can start
+// Inline the 4.5-second first shot in short fragments. Browsers can start
 // decoding before receiving the end of this HTML response or any other file.
 const film=fs.readFileSync('assets/preview/intro.mp4');
 const offsets=[];

@@ -1338,6 +1338,26 @@ html[lang=zh] .folio-copy h2{font-size:clamp(29px,2.85vw,46px)}
 #pipeline .view[aria-busy=true]::after{content:"";position:absolute;top:49%;left:49%;width:18px;height:18px;pointer-events:none;border:2px solid #ffffff38;border-top-color:var(--accent);border-radius:50%;animation:studio-spin 1s linear infinite}
 @keyframes studio-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){#pipeline .view[aria-busy=true]::after{animation:none}}
+
+/* Keep the original film one tap away without squeezing the chapter rail. */
+.cover-readout{flex:none;display:grid;justify-items:center;align-content:center;gap:6px}
+#cover-source{font:560 clamp(10px,.78vw,13px)/1.15 Inter,sans-serif;color:#c6d7e7;border:1px solid #afcbe455;border-radius:6px;padding:4px 7px;transition:background .2s,color .2s}
+#cover-source:is(:hover,[aria-pressed=true]){color:#ffd3b9;border-color:#ff8a5088;background:#ff8a5018}
+#cover-source b{display:none}
+@media (max-width:1140px){
+ #cover-source span{display:none}
+ #cover-source b{display:inline;font:600 11px/1 var(--mono)}
+ #cover-source{padding:5px 7px}
+}
+@media (max-width:620px){
+ #home .sequence{display:grid;grid-template-columns:31px minmax(0,1fr) 33px;grid-template-rows:auto auto;column-gap:9px;row-gap:2px;align-items:center}
+ #home .sequence[hidden]{display:none}
+ .cover-control{grid-area:1/1/3/2}
+ .timeline{grid-area:1/2/3/3}
+ .cover-readout{grid-area:2/3;align-self:start}
+ .expand-cover{grid-area:1/3;align-self:end;justify-self:center}
+ #cover-source{min-height:24px;min-width:32px;padding:4px}
+}
 /* chapters.css */
 /* The three asset families are the primary reading path. */
 @media(min-width:1021px){

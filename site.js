@@ -210,7 +210,31 @@ let selected=0,carousel=0,{times,labels,notes}=garage[0];
 const stamp=[{cover:0,movie:0},{cover:0,movie:0}];
 const chapterAt=t=>Math.max(0,Math.min(labels.length-1,times.findLastIndex(x=>x<=t)));
 const quality=$('#quality');
-let fullQuality=false;
+let fullQuality=false,qualityChosen=false;
+const sourceToggle=$('#cover-source');
+let useSource=false;
+const coverPath=id=>useSource?'assets/'+id+'.mp4':window.previewFilm(id);
+function labelSource(){
+ sourceToggle.setAttribute('aria-pressed',String(useSource));
+ buttonLabel(sourceToggle,useSource?tr('Return to adaptive video','恢复自动画质'):tr('Play the original 1600 × 800 film','播放 1600 × 800 原片'))
+}
+sourceToggle.onclick=()=>{
+ const at=cover.currentTime,running=!cover.paused,film=garage[selected].id;
+ // Keep the current shot visible while a native range seek is pending.
+ if(cover.readyState>=2&&cover.videoWidth){
+  try{
+   const still=document.createElement('canvas');
+   still.width=cover.videoWidth;still.height=cover.videoHeight;
+   still.getContext('2d').drawImage(cover,0,0);
+   cover.poster=still.toDataURL('image/jpeg',.94);
+  }catch{}
+ }
+ window.firstShot?.dispose();
+ useSource=!useSource;labelSource();
+ cover.pause();cover.loop=true;cover.preload='auto';
+ cover.src=coverPath(film);cover.currentTime=at;
+ allowCover=running;syncCover()
+};
 const filmPath=id=>fullQuality?'assets/'+id+'.mp4':window.previewFilm(id);
 movie.src=filmPath('parallax');
 function qualityLabel(){
@@ -218,6 +242,7 @@ function qualityLabel(){
  buttonLabel(quality,fullQuality?tr('Use the lighter video','切换到流畅版'):tr('Play the full-resolution film','播放高清原片'));
 }
 quality.onclick=()=>{
+ qualityChosen=true;
  const t=movie.currentTime,rate=movie.playbackRate,playing=!movie.paused;
  fullQuality=!fullQuality;qualityLabel();
  movie.pause();movie.src=filmPath(garage[selected].id);
@@ -242,7 +267,7 @@ $('#fx').onclick=()=>{
  audioControl()
 };
 function updateFilm(){
- audioControl();qualityLabel();
+ audioControl();qualityLabel();labelSource();
  const clip=garage[selected], length=times.at(-1);
  home.dataset.film=clip.id; $('#film').dataset.film=clip.id;
  $('.duration').textContent='0:'+length;
@@ -270,7 +295,7 @@ function swapFilm(i,fromPlayer){
  for(const el of [cover,movie]){
   el.poster='assets/preview/'+next+'-poster.webp';
   el.preload='none';
-  el.src=el===cover?window.previewFilm(next):filmPath(next);
+  el.src=el===cover?coverPath(next):filmPath(next);
   const resume=stamp[i][el.id];
   if(resume>0&&resume<times.at(-1)-.15)el.currentTime=resume;
  }
@@ -537,7 +562,12 @@ movie.addEventListener('pause',syncCover);
 movie.addEventListener('ended',()=>$('.film-start').hidden=false);
 movie.addEventListener('timeupdate',chapterBar);
 $('.film-start').onclick=playFilm;
-$('#watch').onclick=e=>{e.preventDefault();if(movie.ended)movie.currentTime=0;playFilm();watchPosition()};
+$('#watch').onclick=e=>{
+ e.preventDefault();
+ if(movie.ended)movie.currentTime=0;
+ if(!qualityChosen&&!fullQuality&&!navigator.connection?.saveData)quality.click();
+ playFilm();watchPosition()
+};
 const watchObserver=new IntersectionObserver(events=>{if(events[0].isIntersecting)movie.dataset.inview='1';else if(movie.dataset.inview){movie.pause();delete movie.dataset.inview}});
 watchObserver.observe(movie);
 // Let readers see the film as they reach it. Respect explicit playback and sound choices.
