@@ -9850,15 +9850,15 @@ const approaching=new IntersectionObserver(entries=>{
  clearTimeout(warmTimer);
  if(entries.at(-1).isIntersecting&&!loaded&&!economize()&&!document.hidden)
   warmTimer=setTimeout(prepareViewer,90)
-},{rootMargin:'0px 0px 1900px'});
-approaching.observe(pipeline);
+},{rootMargin:'0px 0px 2120px'});
+approaching.observe(surface);
 const lazyViewer=new IntersectionObserver(entries=>{
  clearTimeout(studioTimer);
  const near=entries.at(-1).isIntersecting;
  if(near&&!loaded)studioTimer=setTimeout(startViewer,35);
  if(!near&&!loaded){viewerWanted=false;surface.removeAttribute('aria-busy')}
-},{rootMargin:'0px 0px 660px'});
-lazyViewer.observe(pipeline);
+},{rootMargin:'0px 0px 890px'});
+lazyViewer.observe(surface);
 for(const type of ['pointerover','focusin','pointerdown']){
  document.addEventListener(type,e=>{
   if(loaded||loadingThree||window.THREE||economize())return;
@@ -10037,374 +10037,165 @@ language()
 })();
 ;
 /* compare.js */
-// Static geometry comparison. The archived render orientation and the common
-// orientation used to score all six models are independent choices.
+// Section 7.1. Keep the original model input visible in every inspection view.
+// The archived images, the reference geometry and the scoring protocol are distinct.
 (() => {
   'use strict';
-  const root = document.getElementById('compare-ui');
-  const cases = window.STATIC_CASES;
-  if (!root || !cases?.length || root.dataset.compareReady) return;
-  root.dataset.compareReady = '1';
-
-  const find = selector => root.querySelector(selector);
-  const all = selector => root.querySelectorAll(selector);
-  const t = (en, cn) => document.documentElement.lang === 'zh' ? cn : en;
-  const text = (el, value) => { el.textContent = value; };
-  const active = (el, yes) => el.setAttribute('aria-pressed', String(yes));
-  const label = (el, value) => el.setAttribute('aria-label', value);
-  const icons = {
-    input:'M3 5h18v14H3ZM3 16l5-5 4 4 3-3 6 6M15 9h.01',
-    left:'M3 5h18v14H3ZM12 5v14M9 12H5m2-2-2 2 2 2',
-    split:'M12 3v18M8 12H2m3-3-3 3 3 3m11-3h6m-3-3 3 3-3 3',
-    right:'M3 5h18v14H3ZM12 5v14m3-7h4m-2-2 2 2-2 2',
-    pair:'M2 5h8v14H2ZM14 5h8v14h-8Z',
-    raw:'M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 1 0 0-19ZM12 2.5v19M12 6l2-2m-2 6 5-5m-5 9 7-7m-7 11 9-9m-6 10 6-6',
-    sort:'M8 20V4L4 8m12-4v16l4-4',
-    descend:'M12 4v16m-6-6 6 6 6-6',
-    down:'M5 12h14M12 5l7 7-7 7',
-    arrow:'m6 9 6 6 6-6',
-    handle:'m8 7-5 5 5 5M16 7l5 5-5 5'
-  };
-  const icon = key => '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+icons[key]+'"/></svg>';
-  let item=cases[0], lhs='REF', rhs=item.models[0].id;
-  let protocol='display', second=false, mode='split', split=50, raw=false, order='';
-  const model = key => item.models.find(m=>m.id===key);
-  const name = key => key==='REF' ? t('Reference','参考模型') : model(key).name;
-  const picture = key => key==='REF'
-    ? (second ? item.inspectReference : item.reference)
-    : (second ? model(key).inspectSrc : model(key).src);
-  const subject = () => t(item.name,item.nameZh);
-  const view = () => second?t(item.inspectName,item.inspectNameZh):t('Main view','主视角');
-
-  // Remove near-white matte only for the optional studio view. Files and scoring stay intact.
-  root.innerHTML =
-    '<svg class="cmp-filter" width="0" height="0" aria-hidden="true"><defs><filter id="cmp-cutout" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%"><feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  -7 -7 -7 21 0"/></filter></defs></svg>'+
-    '<div class="cmp-cases" role="group"></div>'+
-    '<div class="cmp-layout">'+
-      '<div class="cmp-viewer">'+
-        '<div class="cmp-top">'+
-          '<div class="cmp-pick"><select class="cmp-select"></select>'+icon('arrow')+'</div>'+
-          '<div class="cmp-angles" role="group">'+
-            '<button type="button" data-view="front"></button>'+
-            '<button type="button" data-view="inspect"></button>'+
-          '</div>'+
-          '<div class="cmp-pick cmp-target"><select class="cmp-select"></select>'+icon('arrow')+'</div>'+
-        '</div>'+
-        '<div class="cmp-stage">'+
-          '<div class="cmp-layer"><img loading="lazy" class="cmp-img cmp-b" draggable="false" decoding="async" alt=""></div>'+
-          '<div class="cmp-layer"><img loading="lazy" class="cmp-img cmp-a" draggable="false" decoding="async" alt=""></div>'+
-          '<img loading="lazy" class="cmp-img cmp-input" draggable="false" decoding="async" alt="" hidden>'+
-          '<div class="cmp-rule" aria-hidden="true"><span>'+icon('handle')+'</span></div>'+
-          '<input class="cmp-split" type="range" min="0" max="100" step="0.1" value="50">'+
-        '</div>'+
-        '<div class="cmp-tools"><div class="cmp-modes" role="group">'+['input','left','split','pair','right'].map(k=>
-          '<button type="button" data-mode="'+k+'">'+icon(k)+'<span></span></button>').join('')+'</div>'+
-          '<button class="cmp-raw" type="button">'+icon('raw')+'<span></span></button></div>'+
-      '</div>'+
-      '<div class="cmp-scores">'+
-        '<div class="cmp-scorebar"><strong></strong><div class="cmp-options" role="group">'+
-          '<button type="button" data-score="display"></button>'+
-          '<button type="button" data-score="rot24"></button>'+
-        '</div></div>'+
-        '<div class="cmp-caption"><span></span>'+['F1','F2'].map((key,i)=>'<button type="button" data-metric="'+key+'">F@'+(i+1)+'%<i></i></button>').join('')+'</div>'+
-        '<div class="cmp-list" role="group"></div>'+
-        '<div class="cmp-method"></div>'+
-      '</div>'+
+  const root=document.getElementById('compare-ui'),cases=window.STATIC_CASES;
+  if(!root||!cases?.length)return;
+  const find=selector=>root.querySelector(selector);
+  const all=selector=>[...root.querySelectorAll(selector)];
+  const t=(en,zh)=>document.documentElement.lang==='zh'?zh:en;
+  const pressed=(button,on)=>button.setAttribute('aria-pressed',String(on));
+  const svg=d=>'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+d+'"/></svg>';
+  const expand=svg('M14 4h6v6M20 4l-7 7M4 14v6h6m-6 0 7-7');
+  let item=cases[0],second=false,protocol='display',sort='',selected=0;
+  const label=()=>t(item.name,item.nameZh);
+  const view=()=>second?t(item.inspectName,item.inspectNameZh):t('Main view','主视角');
+  const tile=(index,kind)=>'<button type="button" class="cmp-tile '+kind+'" data-photo="'+index+'" aria-haspopup="dialog">'+
+    '<span class="cmp-render"><img loading="lazy" decoding="async" alt=""></span>'+
+    '<span class="cmp-title"></span><span class="cmp-enlarge">'+expand+'</span></button>';
+  root.innerHTML=
+    '<div class="cmp-toolbar">'+
+     '<div class="cmp-cases" role="group">'+cases.map(c=>'<button type="button" class="cmp-case" data-case="'+c.id+'"><img loading="lazy" width="32" height="32" src="assets/static/'+c.id+'-thumb.webp" alt=""><span></span></button>').join('')+'</div>'+
+     '<div class="cmp-angles" role="group"><button data-view="front"></button><button data-view="inspect"></button></div>'+
     '</div>'+
-    '<div class="cmp-meta"><div class="cmp-source"></div><div class="cmp-orientation"></div>'+
-      '<a class="cmp-link" href="#motion" hidden><span></span>'+icon('down')+'</a></div>';
+    '<div class="cmp-board">'+tile(0,'cmp-input')+
+     '<div class="cmp-results" role="group">'+cases[0].models.map((m,i)=>tile(i+1,'cmp-output')).join('')+'</div>'+
+    '</div>'+
+    '<div class="cmp-info">'+
+     '<details class="cmp-data"><summary>'+svg('M3 5h18v14H3zM3 10h18M10 10v9m5-9v9')+'<span></span>'+svg('m6 9 6 6 6-6')+'</summary>'+
+      '<div class="cmp-scores">'+
+       '<div class="cmp-settings"><div class="cmp-options" role="group"><button data-score="display"></button><button data-score="rot24"></button></div><button class="cmp-reference" aria-haspopup="dialog"></button></div>'+
+       '<table><thead><tr><th scope="col"></th><th scope="col"></th><th scope="col"><button data-metric="F1">F@1%</button></th><th scope="col"><button data-metric="F2">F@2%</button></th></tr></thead><tbody></tbody></table>'+
+       '<p class="cmp-method"></p></div>'+
+     '</details>'+
+     '<a class="cmp-link" href="#motion"><span></span>'+svg('M12 4v16m-6-6 6 6 6-6')+'</a>'+
+    '</div>'+
+    '<div class="cmp-credit"><span class="cmp-source"></span> <span class="cmp-alignment"></span></div>'+
+    '<dialog class="cmp-lightbox" aria-labelledby="cmp-photo-title"><div class="cmp-zoom-head"><strong id="cmp-photo-title"></strong><button class="cmp-close" autofocus>'+svg('m6 6 12 12M6 18 18 6')+'</button></div>'+
+     '<div class="cmp-zoom-photo"><img alt=""></div>'+
+     '<div class="cmp-zoom-foot"><button class="cmp-prev">'+svg('M20 12H4m7-7-7 7 7 7')+'</button><span aria-live="polite"></span><button class="cmp-next">'+svg('M4 12h16m-7-7 7 7-7 7')+'</button></div></dialog>';
 
-  const selector=find('.cmp-select'),target=find('.cmp-target select'), range=find('.cmp-split'), stage=find('.cmp-stage');
-  const leftImage=find('.cmp-a'), rightImage=find('.cmp-b'), inputImage=find('.cmp-input');
-  const rule=find('.cmp-rule');
-  // Decode only the requested pair in advance. Keep a small working set,
-  // not all six models, both viewpoints, and every object.
-  const images=new Map();
-  function prepare(...urls){
-    if(document.hidden||navigator.connection?.saveData||/2g/.test(navigator.connection?.effectiveType||''))return;
-    for(const src of urls){
-      if(!src||images.has(src))continue;
-      const img=new Image();img.decoding='async';img.fetchPriority='low';
-      images.set(src,img);img.src=src;
-      img.decode?.().catch(()=>images.delete(src));
-      if(images.size>4)images.delete(images.keys().next().value);
+  const tiles=all('.cmp-tile'),switches=all('.cmp-case'),dialog=find('dialog');
+  const zoom=find('.cmp-zoom-photo img');
+  function photo(i){
+    if(i===0)return [item.input,t('Input image','输入图')];
+    if(i<0)return [second?item.inspectReference:item.reference,t('Reference geometry','参考几何')];
+    const model=item.models[i-1];
+    return [second?model.inspectSrc:model.src,model.name]
+  }
+  function image(img,i){
+    const [src,name]=photo(i);
+    // Give a new case its own image element so a previous render cannot
+    // remain under a different label while the network is busy.
+    if(img.getAttribute('src')!==src){
+      const next=img.cloneNode(false);
+      next.src=src;img.replaceWith(next);img=next
     }
+    img.alt=label()+' · '+name+(i?' · '+view():'');
+    return name
   }
-  function intent(b,fn){
-    b.addEventListener('pointerenter',fn,{passive:true});
-    b.addEventListener('focus',fn);
-  }
-  const thumbs=cases.map(c=>{
-    const button=document.createElement('button');
-    button.type='button';
-    button.className='cmp-case';
-    button.dataset.case=c.id;
-    button.innerHTML='<img loading="lazy" alt="" width="64" height="64"><span></span>';
-    button.querySelector('img').src='assets/static/'+c.id+'-thumb.webp';
-    intent(button,()=>{
-      if(c===item)return;
-      const alt=second&&c.inspectReference;
-      const src=id=>{
-        if(id==='REF')return alt||c.reference;
-        const entry=c.models.find(m=>m.id===id);
-        return alt?entry.inspectSrc:entry.src
-      };
-      prepare(src(lhs),src(rhs))
-    });
-    button.addEventListener('click',()=>{
-      if(item===c)return;
-      item=c;
-      if(!c.inspectReference)second=false;
-      render();
-    });
-    find('.cmp-cases').append(button);
-    return button;
-  });
-  const scoreButtons=item.models.map(m=>{
-    const button=document.createElement('button');
-    button.type='button';
-    button.className='cmp-row';
-    button.dataset.id=m.id;
-    button.innerHTML='<span class="cmp-model"><i></i><span><em></em><small></small></span></span>'+
-      '<span class="cmp-score"><b></b><i></i></span>'.repeat(2);
-    intent(button,()=>prepare(picture(m.id)));
-    button.addEventListener('click',()=>pickRight(m.id));
-    find('.cmp-list').append(button);
-    return button;
-  });
-  function pickRight(id){
-    if(lhs===id)lhs=rhs;
-    rhs=id;
-    if(mode==='input'||mode==='left')mode='split';
-    if(mode==='split'&&split===100)split=50;
-    render();
-  }
-  function setSource(){
-    const holder=find('.cmp-source'), source=t(item.source,item.sourceZh);
-    holder.replaceChildren();
-    const addLink=(caption,url)=>{
-      const a=document.createElement('a');
-      a.href=url; a.target='_blank'; a.rel='noopener noreferrer';
-      text(a,caption); holder.append(a);
-    };
-    if(!item.sourceUrl) {
-      text(holder,source);
-      return;
+  function show(i){
+    selected=i;
+    const [src,name]=photo(i);
+    if(zoom.getAttribute('src')!==src){
+      zoom.removeAttribute('src');zoom.src=src
     }
-    const [prefix,tail]=source.split('CAS-Bench');
-    const [mid,suffix]=tail.split('CC BY 4.0');
-    holder.append(prefix);
-    addLink('CAS-Bench',item.sourceUrl);
-    holder.append(mid);
-    addLink('CC BY 4.0',item.licenseUrl);
-    holder.append(suffix);
+    zoom.alt=label()+' · '+name;
+    find('#cmp-photo-title').textContent=name;
+    find('.cmp-zoom-foot span').textContent=label()+(i?' · '+view():'');
+    find('.cmp-prev').hidden=find('.cmp-next').hidden=i<0;
+    if(!dialog.open)dialog.showModal()
   }
+  function step(delta){if(selected>=0)show((selected+tiles.length+delta)%tiles.length)}
+  tiles.forEach((tile,i)=>tile.onclick=()=>show(i));
+  find('.cmp-reference').onclick=()=>show(-1);
+  find('.cmp-next').onclick=()=>step(1);
+  find('.cmp-prev').onclick=()=>step(-1);
+  find('.cmp-close').onclick=()=>dialog.close();
+  dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
+  dialog.onkeydown=e=>{
+    if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();step(e.key==='ArrowLeft'?-1:1)}
+  };
+  dialog.onclose=()=>zoom.removeAttribute('src');
+
   function scores(){
-    text(find('.cmp-scorebar strong'), t('F-score (%)','F 分数（%）'));
-    text(find('.cmp-caption span'), t('Select a model','选择对比模型'));
-    label(find('.cmp-options'),t('Alignment for scoring','评分时的朝向'));
-    label(find('.cmp-list'),t('Right-hand model and scores','右侧模型与分数'));
+    const table=find('table'),heads=table.tHead.rows[0].cells;
+    table.setAttribute('aria-label',label()+' · '+t('F-scores (%)','F 分数（%）'));
+    heads[0].textContent=t('Model','模型');heads[1].textContent=t('Faces','面数');
+    find('.cmp-options').setAttribute('aria-label',t('Alignment for scoring','评分时的朝向'));
     all('[data-score]').forEach(b=>{
-      const key=b.dataset.score;
-      text(b,key==='display'?t('Original','原始朝向'):t('24 rotations','24 向对齐'));
-      active(b,protocol===key);
+      const id=b.dataset.score;
+      b.textContent=id==='display'?t('Original pose','原始朝向'):t('24 rotations','24 向对齐');
+      pressed(b,id===protocol)
     });
-    const dataFields=[protocol+'F1',protocol+'F2'];
-    for(const b of scoreButtons){
-      const m=model(b.dataset.id);
-      const selected=m.id===rhs;
-      active(b,selected);
-      text(b.querySelector('.cmp-model em'),m.name);
-      const faces=m.faces.toLocaleString('en-US')+t(' faces',' 个面');
-      text(b.querySelector('.cmp-model small'),faces);
-      b.classList.toggle('cmp-left',m.id===lhs);
-      const values=dataFields.map(k=>m[k]);
-      b.querySelectorAll('.cmp-score').forEach((el,i)=>{
-        text(el.querySelector('b'),values[i].toFixed(1));
-        el.style.setProperty('--cmp-value',values[i]+'%');
-      });
-      const desc=m.name+', F@1% '+values[0].toFixed(1)+'%, F@2% '+values[1].toFixed(1)+'%';
-      label(b,desc+', '+faces);
-      b.title=t('Show on the right','在右侧显示')+' · '+desc;
-    }
-    const list=find('.cmp-list');
-    const ranked=[...scoreButtons];
-    if(order)ranked.sort((a,b)=>model(b.dataset.id)[protocol+order]-model(a.dataset.id)[protocol+order]);
-    if(ranked.some((b,i)=>list.children[i]!==b))list.append(...ranked);
     all('[data-metric]').forEach(b=>{
-      const selected=order===b.dataset.metric;
-      active(b,selected);
-      b.querySelector('i').innerHTML=icon(selected?'descend':'sort');
-      b.title=selected?t('Restore model order','恢复模型顺序'):t('Sort highest first','按分数从高到低排序');
-      label(b,b.textContent+' · '+b.title);
+      const on=sort===b.dataset.metric;
+      b.parentNode.setAttribute('aria-sort',on?'descending':'none');
+      b.title=on?t('Restore model order','恢复模型顺序'):t('Sort by score','按分数降序排列')
     });
-    const method=protocol==='display'
-      ?t('Each prediction keeps its original orientation.','保留各模型输出的原始朝向。')
-      :t('Of 24 axis rotations, we use the one with the lowest Chamfer distance to the reference.','对照参考几何，从 24 种轴旋转中选取 Chamfer 距离最小的朝向进行评分。');
-    text(find('.cmp-method'),method+t(' Scores average five sampling runs. Tolerances are 1% and 2% of the longest bounding-box edge.','以包围盒最长边的 1% 和 2% 为容差，取五轮表面采样的均值。'));
-    text(find('.cmp-orientation'),t('Alignment changes scores only. Code-Any-Shape and Dust renders use reference-assisted alignment.','切换朝向仅更新分数。Code-Any-Shape 和 Dust 的展示图采用参考辅助对齐。'));
+    const rows=[...item.models];
+    if(sort)rows.sort((a,b)=>b[protocol+sort]-a[protocol+sort]);
+    table.tBodies[0].innerHTML=rows.map(m=>'<tr><th scope="row">'+m.name+'</th><td>'+m.faces.toLocaleString('en-US')+'</td>'+
+      ['F1','F2'].map(k=>'<td>'+m[protocol+k].toFixed(1)+'%</td>').join('')+'</tr>').join('');
+    find('.cmp-reference').innerHTML=t('Reference geometry','参考几何')+' '+expand;
+    const reference=item.sourceUrl?t(' The reference mesh was rendered under shared lighting.','参考网格采用统一光照渲染。'):'';
+    const pose=protocol==='display'
+      ?t('Scores use the original orientation of each prediction.','采用模型输出的原始朝向评分。')
+      :t('Of 24 axis rotations, we score the one with the lowest Chamfer distance to the reference.','在 24 种轴向旋转中，选取与参考几何的 Chamfer 距离最小的一种评分。');
+    find('.cmp-method').textContent=t('F-scores average five runs. The distance thresholds are 1% and 2% of the longest bounding-box edge. ',
+      'F 分数取五次采样的均值。距离阈值分别为包围盒最长边的 1% 和 2%。')+pose+t(' Changing alignment affects only the scores.','切换对齐方式只影响评分。')+reference
   }
-  function setSplit(value){
-    split=Math.max(0,Math.min(100,value));
-    const x=+split.toFixed(1);
-    if(+range.value!==x)range.value=x;
-    rule.style.setProperty('--cmp-split',x+'%');
-    if(mode==='split'){
-      rightImage.parentNode.style.clipPath='inset(0 0 0 '+x+'%)';
-      leftImage.parentNode.style.clipPath='inset(0 '+(100-x)+'% 0 0)';
-    }
-    const label=name(lhs)+' '+Math.round(x)+'%, '+name(rhs)+' '+Math.round(100-x)+'%';
-    if(range.getAttribute('aria-valuetext')!==label)range.setAttribute('aria-valuetext',label);
-  }
-  function showMode(){
-    const both=mode==='split', paired=mode==='pair';
-    range.hidden=!both;
-    find('.cmp-rule').hidden=!both;
-    leftImage.hidden=!(both||paired||mode==='left');
-    rightImage.hidden=!(both||paired||mode==='right');
-    inputImage.hidden=mode!=='input';
-    stage.dataset.mode=mode;
-    stage.classList.toggle('cmp-original',raw||mode==='input');
-    stage.classList.toggle('cmp-black',mode==='input'&&item.input!==item.reference);
-    const toggle=find('.cmp-raw');
-    toggle.disabled=mode==='input';
-    active(toggle,raw||mode==='input');
-    text(toggle.querySelector('span'),t('Backdrop','原底色'));
-    toggle.title=mode==='input'?t('Unmodified input image','原始输入图'):raw?t('Isolate the shapes on a dark background','在暗色背景中查看模型'):t('View the original renders with white backgrounds','查看白色背景的原始渲染图');
-    label(toggle,toggle.title);
-    if(!both)rightImage.parentNode.style.clipPath=leftImage.parentNode.style.clipPath='none';
-    const captions={
-      input:t('Input','输入图'),left:t('Left','左图'),split:t('Split','滑动'),pair:t('Pair','并排'),right:t('Right','右图')
+  function credit(){
+    const source=find('.cmp-source');
+    const link=(title,url)=>{
+      const a=document.createElement('a');a.textContent=title;a.href=url;
+      a.target='_blank';a.rel='noopener noreferrer';return a
     };
-    all('.cmp-modes button').forEach(b=>{
-      const id=b.dataset.mode;
-      text(b.querySelector('span'),captions[id]);
-      const detail=id==='pair'?t('Side by side','并排对比'):id==='left'?name(lhs):id==='right'?name(rhs):id==='split'?t('Drag to compare','拖动分隔线对比'):subject();
-      b.title=captions[id]+' · '+detail;
-      label(b,b.title);
-      active(b,mode===id);
-    });
-    all('[data-view]').forEach(b=>active(b,mode!=='input'&&second===(b.dataset.view==='inspect')));
-    setSplit(split);
-  }
-  function setImage(img,url,caption){
-    if(img.getAttribute('src')!==url)img.src=url;
-    img.alt=caption;
+    if(item.sourceUrl)source.replaceChildren(link('CAS-Bench',item.sourceUrl),' · Zehan Zheng '+t('et al.','等')+', Code Any Shape (2026) · ',link('CC BY 4.0',item.licenseUrl),'.');
+    else source.textContent=t(item.source,item.sourceZh);
+    find('.cmp-alignment').textContent=t('Code-Any-Shape and Dust renders use reference-assisted alignment.','Code-Any-Shape 和 Dust 的展示图借助参考几何对齐。')
   }
   function render(){
-    thumbs.forEach((b,i)=>{
-      active(b,cases[i].id===item.id);
-      text(b.querySelector('span'),t(cases[i].name,cases[i].nameZh));
+    find('.cmp-cases').setAttribute('aria-label',t('Choose an object','选择物体'));
+    switches.forEach((b,i)=>{
+      b.querySelector('span').textContent=t(cases[i].name,cases[i].nameZh);
+      pressed(b,cases[i]===item)
     });
-    label(find('.cmp-cases'),t('Choose an object','选择物体'));
-    label(find('.cmp-angles'),t('Rendering angle','渲染角度'));
-    label(find('.cmp-modes'),t('Viewing mode','显示方式'));
-    label(range,t('Drag to compare the two renders','拖动分隔线比较两张渲染图'));
-    label(selector,t('Left-hand reference or model','左侧参考模型或生成模型'));
-    selector.replaceChildren();
-    for(const id of ['REF',...item.models.map(m=>m.id)]){
-      const opt=new Option(name(id),id,false,id===lhs);
-      selector.add(opt);
-    }
-    selector.title=t('Left','左图')+' · '+name(lhs);
-    target.replaceChildren(...item.models.map(m=>new Option(m.name,m.id,false,m.id===rhs)));
-    target.title=t('Right','右图')+' · '+name(rhs);
-    label(target,t('Right-hand model','右侧模型'));
-    const route=item.id==='garlic-press'?'garlic-press':item.id.startsWith('case-')?'drawer':'';
-    const link=find('.cmp-link');
-    link.hidden=!route;
-    link.dataset.route=route;
-    text(link.querySelector('span'),route==='drawer'?t('Drawer motion','抽屉运动实验'):t('Garlic press motion','压蒜器运动实验'));
-    link.title=t('Open the separate motion experiment for this object','打开该物体单独进行的运动实验');
-    text(find('[data-view="front"]'),t('Main view','主视角'));
-    const alt=find('[data-view="inspect"]');
-    alt.hidden=!item.inspectReference;
-    text(alt,t(item.inspectName,item.inspectNameZh)||'');
     find('.cmp-angles').hidden=!item.inspectReference;
-    const prefix=subject()+' · '+view()+' · ';
-    setImage(leftImage,picture(lhs),prefix+name(lhs));
-    setImage(rightImage,picture(rhs),prefix+name(rhs));
-    setImage(inputImage,item.input,subject()+' · '+t('Original input image','原始输入图'));
-    showMode(); scores(); setSource();
+    find('.cmp-angles').setAttribute('aria-label',t('View of the six reconstructions','六个重建结果的视角'));
+    all('[data-view]').forEach(b=>{
+      const alt=b.dataset.view==='inspect';
+      b.textContent=alt?t(item.inspectName,item.inspectNameZh):t('Main view','主视角');pressed(b,alt===second)
+    });
+    find('.cmp-results').setAttribute('aria-label',label()+' · '+view());
+    tiles.forEach((tile,i)=>{
+      const name=image(tile.querySelector('img'),i);
+      tile.querySelector('.cmp-title').textContent=name;
+      tile.setAttribute('aria-label',t('Enlarge ','放大查看')+label()+' · '+name+(i?' · '+view():''))
+    });
+    find('.cmp-input').classList.toggle('black',item.input!==item.reference);
+    find('summary span').textContent=t('Model scores','查看模型评分');
+    find('.cmp-prev').setAttribute('aria-label',t('Previous image','上一张'));
+    find('.cmp-next').setAttribute('aria-label',t('Next image','下一张'));
+    find('.cmp-close').setAttribute('aria-label',t('Close','关闭'));
+    const route=item.id==='garlic-press'?'garlic-press':item.id.startsWith('case-')?'drawer':'';
+    const link=find('.cmp-link');link.hidden=!route;link.dataset.route=route;
+    link.querySelector('span').textContent=route==='drawer'?t('Drawer motion','抽屉运动实验'):t('Garlic press motion','压蒜器运动实验');
+    credit();scores()
   }
-
-  for(const b of all('[data-view]'))intent(b,()=>{
-    if(second===(b.dataset.view==='inspect'))return;
-    const other=id=>id==='REF'?(second?item.reference:item.inspectReference):(second?model(id).src:model(id).inspectSrc);
-    prepare(other(lhs),other(rhs))
+  switches.forEach((b,i)=>b.onclick=()=>{
+    if(item===cases[i])return;
+    item=cases[i];second=false;render()
   });
-  intent(find('[data-mode="input"]'),()=>prepare(item.input));
-  target.addEventListener('change',()=>pickRight(target.value));
-  find('.cmp-link').addEventListener('click',e=>{
-    if(!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey)document.dispatchEvent(new CustomEvent('survey-motion',{detail:e.currentTarget.dataset.route}));
-  });
-  find('.cmp-raw').addEventListener('click',()=>{raw=!raw;showMode()});
-  all('[data-metric]').forEach(b=>b.addEventListener('click',()=>{
-    order=order===b.dataset.metric?'':b.dataset.metric;
-    scores();
-  }));
-  selector.addEventListener('change',()=>{
-    const next=selector.value;
-    if(next===rhs){
-      if(lhs!=='REF')rhs=lhs;
-      else rhs=item.models.find(m=>m.id!==next).id;
-    }
-    lhs=next;
-    if(mode!=='left'&&mode!=='pair')mode='split';
-    if(split===0)split=50;
-    render();
-  });
-  range.addEventListener('input',()=>setSplit(+range.value));
-  range.addEventListener('keydown',event=>{
-    const delta={ArrowLeft:-1,ArrowDown:-1,ArrowRight:1,ArrowUp:1}[event.key];
-    if(delta){event.preventDefault();setSplit(split+delta*(event.shiftKey?10:1));}
-  });
-  range.addEventListener('dblclick',()=>setSplit(50));
-  all('.cmp-modes button').forEach(b=>b.addEventListener('click',()=>{
-    mode=b.dataset.mode;
-    if(mode==='split'&&(split===0||split===100))split=50;
-    showMode();
-  }));
-  all('[data-view]').forEach(b=>b.addEventListener('click',()=>{
-    second=b.dataset.view==='inspect';
-    if(mode==='input')mode='split';
-    render();
-  }));
-  all('[data-score]').forEach(b=>b.addEventListener('click',()=>{
-    protocol=b.dataset.score;
-    scores();
-  }));
-  // A silent first pass shows the difference even before the divider is touched.
-  // Once the reader takes the controls, keep their chosen framing.
-  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-  let touched=false,when=0,anim=0,entered=false;
-  function stopPreview(){
-    touched=true;cancelAnimationFrame(anim);anim=0;
-  }
-  function preview(){
-    if(anim||!entered||touched||document.hidden||mode!=='split'||reduced.matches)return;
-    if([leftImage,rightImage].every(img=>img.complete&&img.naturalWidth))anim=requestAnimationFrame(sweep);
-  }
-  for(const img of [leftImage,rightImage])img.addEventListener('load',preview);
-  function sweep(time){
-    anim=0;
-    if(touched||document.hidden||!entered||reduced.matches||mode!=='split')return;
-    if(!when)when=time;
-    const f=Math.min((time-when)/4290,1);
-    setSplit(50+34*Math.sin(f*Math.PI*2)*Math.sin(Math.PI*f)**.62);
-    if(f<1)anim=requestAnimationFrame(sweep);
-    else {setSplit(50);stopPreview()}
-  }
-  for(const ev of ['pointerdown','keydown','input','click'])root.addEventListener(ev,stopPreview,{capture:true,once:true,passive:true});
-  new IntersectionObserver(([entry])=>{
-    entered=entry.intersectionRatio>=.35;
-    stage.classList.toggle('in-view',entered);
-    if(!entered){
-      cancelAnimationFrame(anim);anim=0;when=0;
-      if(!touched&&mode==='split')setSplit(50)
-    }else preview()
-  },{threshold:[0,.35]}).observe(stage);
-  document.addEventListener('visibilitychange',preview);
+  all('[data-view]').forEach(b=>b.onclick=()=>{second=b.dataset.view==='inspect';render()});
+  all('[data-score]').forEach(b=>b.onclick=()=>{protocol=b.dataset.score;scores()});
+  all('[data-metric]').forEach(b=>b.onclick=()=>{sort=sort===b.dataset.metric?'':b.dataset.metric;scores()});
+  find('.cmp-link').onclick=e=>{
+    if(!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey)
+      document.dispatchEvent(new CustomEvent('survey-motion',{detail:e.currentTarget.dataset.route}))
+  };
   document.addEventListener('survey-lang',render);
   render();
 })();
@@ -13584,16 +13375,21 @@ const book=['objects','avatars','scenes'].map((key,g)=>({
  root:$('#'+key),g,i:0,saved:[],sel:0,held:new Set(),paused:false,optIn:false,away:false,
  visible:false,phase:0,last:0,played:false,mode:'tabs',demo:null
 }));
+const filmTopic=s=>s.g===0&&s.i>0;
 const auto=s=>!s.rest&&!s.paused&&!s.held.has(s.i)&&!s.away&&(!reduced.matches||s.optIn);
 // Keep each short, silent extract seekable without reopening the feature film.
 // Controls and saved positions use the original film's 24 fps timeline.
 const clips=[],conserve=()=>navigator.connection?.saveData||/2g/.test(navigator.connection?.effectiveType||'');
-const clipPath=i=>'assets/chapters/'+(i===1?'mesh':'unwrap')+'.mp4';
+const clipPath=(i,light=conserve())=>'assets/chapters/'+(i===1?'mesh':'unwrap')+(light?'':'-hd')+'.mp4';
 function clip(i){
- if(clips[i])return clips[i];
+ if(clips[i]){
+  const cached=clips[i];
+  if(!cached.hasAttribute('src')&&!cached.isConnected)cached.src=clipPath(i);
+  return cached
+ }
  const v=clips[i]=document.createElement('video');
  v.playsInline=v.muted=v.defaultMuted=v.disablePictureInPicture=true;
- v.preload='auto';v.poster='assets/edition/parallax'+i+'.webp';
+ v.preload='auto';v.loop=true;
  v.src=clipPath(i);
  return v
 }
@@ -13609,6 +13405,7 @@ function releaseClips(){
  }
 }
 function prime(i){
+ if(i===1&&location.hash==='#objects-3'&&!book[0].mounted)i=2;
  if(i&&!document.hidden&&!conserve()&&!reduced.matches)clip(i)
 }
 function gallery(container,s){
@@ -13643,69 +13440,103 @@ function scrub(parent,s){
  const t=text,i=s.i,mesh=i===1,lo=mesh?4.46:9,hi=mesh?8.92:15.92;
  const stops=mesh?[[4.46,t('Surface','曲面')],[5.96,t('Triangles','三角网')],[7.62,t('Quads','四边网')]]:[[9.85,t('Unwrap','展开')],[11.52,t('UV islands','UV 岛')],[12.6,t('PBR maps','材质通道')],[15.82,t('Paint','涂装')]];
  const origin=mesh?107/24:9;
- parent.innerHTML='<div class="chapter-shot"><div class="shot-marks">'+stops.map(([,tag])=>'<button>'+tag+'</button>').join('')+'</div><input aria-label="'+t('Scrub film detail','逐帧查看本段镜头')+'" type="range" step="0.01" min="'+lo+'" max="'+hi+'"></div>';
- const v=clip(i),input=$('input',parent),buttons=[...parent.querySelectorAll('button')];
- v.setAttribute('aria-label',t('Supercar film excerpt','超跑影片片段'));
- parent.firstElementChild.prepend(v);
- let pending=false,blocked=false,marked=-1,requested=0,queuedSeek=true;
+ parent.innerHTML='<div class="chapter-shot" data-loading><div class="shot-film"><button class="shot-retry" hidden></button></div><div class="shot-rail"><input aria-label="'+t('Scrub film detail','逐帧查看本段镜头')+'" type="range" step="0.01" min="'+lo+'" max="'+hi+'"><div class="shot-marks">'+stops.map(([,tag])=>'<button type="button">'+tag+'</button>').join('')+'</div></div></div>';
+ const v=clip(i),shot=parent.firstElementChild,input=$('input',shot),buttons=[...shot.querySelectorAll('.shot-marks button')];
+ const retry=$('.shot-retry',shot);
+ v.setAttribute('aria-label',mesh?t('Surface, triangles and quads','从曲面到三角网和四边网'):t('UV unwrapping and materials','UV 展开和材质贴图'));
+ $('.shot-film',shot).prepend(v);
+ let pending=false,marked=-1,requested=0,queued=true,dragging=false,alive=true;
+ const running=()=>alive&&s.visible&&auto(s)&&!dragging&&!document.hidden&&!document.querySelector('dialog[open]')&&!document.fullscreenElement;
  function reflect(time){
-  s.saved[i]=time;input.value=time;
-  const nearest=stops.reduce((best,[x],k)=>Math.abs(x-time)<Math.abs(stops[best][0]-time)?k:best,0);
+  const at=clamp(time,lo,hi);
+  s.saved[i]=at;input.value=at;
+  input.style.setProperty('--played',(100*(at-lo)/(hi-lo)).toFixed(2)+'%');
+  const nearest=stops.reduce((best,[x],k)=>Math.abs(x-at)<Math.abs(stops[best][0]-at)?k:best,0);
   if(marked!==nearest){
    marked=nearest;buttons.forEach((b,k)=>b.setAttribute('aria-pressed',String(k===nearest)))
   }
  }
- function handleSeek(){
+ function apply(){
   requested=0;
-  if(!queuedSeek||!v.readyState||v.seeking)return;
-  queuedSeek=false;
+  if(!queued||!v.readyState||v.seeking)return;
+  queued=false;
   const pos=clamp(s.saved[i]-origin,0,v.duration-1/48);
   if(Math.abs(v.currentTime-pos)>.005)v.currentTime=pos
  }
- // Coalesce fast scrubs. Finish on the exact requested frame even if a
- // previous seek is still being decoded when the pointer is released.
  function seek(time){
-  reflect(time);queuedSeek=true;
-  if(!requested)requested=requestAnimationFrame(handleSeek)
+  reflect(time);queued=true;
+  if(!requested)requested=requestAnimationFrame(apply)
  }
- input.oninput=()=>seek(+input.value);
- buttons.forEach((b,k)=>b.onclick=()=>seek(stops[k][0]));
- v.onloadedmetadata=v.onseeked=()=>{if(!requested&&queuedSeek)handleSeek()};
- reflect(s.saved[i]??(auto(s)?lo:stops[1][0]));
- handleSeek();
- const ahead=()=>{if(s.visible&&mesh)prime(2)};
- v.onloadeddata=ahead;
- if(v.readyState>=2)ahead();
+ function pause(){v.autoplay=false;v.pause()}
  function play(){
-  if(!pending&&!blocked&&v.paused&&!v.ended){
-   pending=true;v.play().catch(err=>{blocked=err.name==='NotAllowedError'}).finally(()=>pending=false)
-  }
+  if(!running()||pending||!v.paused||!v.hasAttribute('src')||v.error)return;
+  v.muted=true;v.autoplay=true;pending=true;
+  v.play().catch(err=>{
+   if(alive&&running()&&err.name==='NotAllowedError'){
+    s.held.add(i);indicator(s)
+   }
+  }).finally(()=>{
+   pending=false;
+   if(alive&&running()&&v.paused&&!v.error&&v.readyState>=3&&!v.seeking)wake()
+  })
  }
- v.onerror=()=>{s.rest=true;indicator(s)};
- if(v.error)v.load();
- s.demo={
-  waiting(){
-   // Some mobile browsers ignore preload until play() is requested.
-   if(v.readyState<2&&!v.error)play();
-   return requested||v.seeking||v.readyState<2||(!v.paused&&v.readyState<3&&!v.ended)
-  },
-  tick(dt,delta){
-   const time=origin+v.currentTime;
-   if(v.ended||time>=hi){seek(lo);return}
-   if(blocked){seek(Math.min(hi,time+dt/1000));return}
-   play();
-   const rate=.84+Math.min(.58,delta*38);if(Math.abs(v.playbackRate-rate)>.1)v.playbackRate=rate;
-   reflect(Math.max(lo,time))
-  },
-  pause(){v.pause()},
-  restore(){
-   if(v.hasAttribute('src'))return;
-   queuedSeek=true;blocked=false;v.src=clipPath(i)
-  },
-  resume(){if(v.error)v.load();blocked=false;play()},
-  destroy(){cancelAnimationFrame(requested);v.onloadedmetadata=v.onloadeddata=v.onseeked=v.onerror=null;v.pause()}
+ // Give the playing clip the available bandwidth until it is buffered.
+ function ahead(){
+  if(!mesh||!s.visible||clips[2]?.hasAttribute('src')||!v.buffered.length)return;
+  if(v.buffered.end(v.buffered.length-1)>=v.duration-.1)prime(2)
+ }
+ function ready(){
+  if(v.readyState>=2){
+   shot.removeAttribute('data-loading');
+   ahead()
+  }
+  play()
+ }
+ // Playback is native and loops only while this panel is visible.
+ // Markers seek without latching pause. Dragging keeps a manual pause intact.
+ input.onpointerdown=e=>{
+  if(e.button!==0)return;
+  input.setPointerCapture(e.pointerId);dragging=true;pause()
  };
- return '<span>'+t('Original film','原创短片')+'</span>';
+ input.oninput=()=>seek(+input.value);
+ input.onlostpointercapture=input.onpointerup=input.onpointercancel=()=>{dragging=false;play()};
+ buttons.forEach((b,k)=>b.onclick=()=>{seek(stops[k][0]);play()});
+ v.onclick=()=>$('.flow-play',s.root).click();
+ v.onloadedmetadata=v.onseeked=()=>{if(!requested)apply();ready()};
+ v.onprogress=ahead;
+ v.onloadeddata=v.oncanplay=v.onplaying=ready;
+ v.onwaiting=()=>{if(!v.readyState)shot.setAttribute('data-loading','')};
+ v.ontimeupdate=()=>{
+  if(!dragging&&!v.seeking&&!queued&&v.readyState>=2)reflect(origin+v.currentTime);
+  ahead()
+ };
+ v.onerror=()=>{
+  if(v.src.endsWith('-hd.mp4')){
+   queued=true;v.src=clipPath(i,true);play();return
+  }
+  shot.removeAttribute('data-loading');retry.hidden=false;
+  retry.textContent=t('Retry video','重新加载视频');
+  s.held.add(i);indicator(s)
+ };
+ function restore(){
+  if(v.hasAttribute('src')&&!v.error)return;
+  queued=true;retry.hidden=true;shot.setAttribute('data-loading','');
+  v.src=clipPath(i)
+ }
+ retry.onclick=()=>{restore();s.held.delete(i);s.optIn=true;indicator(s)};
+ reflect(s.saved[i]??(auto(s)?lo:stops[1][0]));
+ restore();apply();
+ s.demo={
+  play,pause,restore,
+  resume(){restore();play()},
+  destroy(){
+   alive=false;cancelAnimationFrame(requested);pause();
+   v.onloadedmetadata=v.onseeked=v.onloadeddata=v.oncanplay=v.onplaying=null;
+   v.ontimeupdate=v.onwaiting=v.onerror=v.onclick=null
+  }
+ };
+ ready();
+ return '<span>'+t('Looping clip','循环短片')+' · '+(mesh?'4.5':'7')+' s</span>';
 }
 function focusDemo(s){
  const {root,g,i}=s,t=text;
@@ -13766,11 +13597,10 @@ function focusDemo(s){
  if(!reduced.matches&&active.animate)active.animate([{opacity:.42,transform:'translateY(5px)'},{opacity:1,transform:'none'}],{duration:300,easing:'ease-out'});
 }
 function visibleDemo(s){
- const on=s.visible&&!document.hidden&&!inBackground;
+ const on=s.visible&&!document.hidden&&(!inBackground||filmTopic(s));
  s.demo?.setVisible?.(on);
- if(!s.g&&on)s.demo?.restore?.();
+ if(filmTopic(s)&&on){s.demo?.restore?.();s.demo?.play?.()}
  if(!s.g&&on&&s.i===0)prime(1);
- if(!s.g&&on&&s.i===1&&clips[1]?.readyState>=2)prime(2);
  if(s.g!==1)return;
  const warm=on&&s.i<2;
  if(warm&&!s.face){
@@ -13802,15 +13632,17 @@ function create(s){
   e.preventDefault();jump(s,to);s.rail.children[to].focus({preventScroll:true})
  };
  $('.flow-play',root).onclick=()=>{
-  if(auto(s))s.paused=true;
+  if(auto(s)){
+   if(!s.g)s.held.add(s.i);else s.paused=true
+  }
   else{s.paused=false;s.rest=false;s.elapsedActive=0;s.travel=0;const edited=s.held.delete(s.i);s.optIn=true;if(edited)s.demo?.resume?.()}
   indicator(s)
  };
  const take=e=>{
-  if(e.target.closest('canvas,input,button,select'))hold(s);
+  if(!filmTopic(s)&&e.target.closest('canvas,input,button,select'))hold(s);
  };
  s.viewport.addEventListener('pointerdown',e=>{
-  if(e.target.closest('input,canvas')&&e.button===0){
+  if(!filmTopic(s)&&e.target.closest('input,canvas')&&e.button===0){
    clearTimeout(s.finish);
    s.grab=true;s.demo?.setQuality?.('drag')
   }
@@ -13860,6 +13692,7 @@ function paint(ch,g){
 }
 function select(s,k,force=false){
  if(s.i===k&&!force)return;
+ if(!s.g&&reduced.matches&&s.i!==k)s.optIn=false;
  s.i=k;
  [...s.rail.children].forEach((b,j)=>{
   if(s.mode==='read'){
@@ -14013,11 +13846,11 @@ function syncPosition(s,pos,delta){
   s.boost=clamp((s.boost||0)+Math.abs(delta)/s.step,0,.42)
  }
  s.visible=on;
- if(was!==on)visibleDemo(s)
+ if(was!==on||(!inBackground&&s.resumeDrawing)){s.resumeDrawing=false;visibleDemo(s)}
 }
 function wake(){
  clearTimeout(sleepTimer);sleepTimer=0;
- if(!ticking&&!document.hidden&&!inBackground)ticking=requestAnimationFrame(tick)
+ if(!ticking&&!document.hidden)ticking=requestAnimationFrame(tick)
 }
 function suspend(){
  cancelAnimationFrame(ticking);ticking=0;
@@ -14028,7 +13861,15 @@ function suspend(){
  })
 }
 function resume(){inBackground=false;dirty=true;wake()}
-window.addEventListener('blur',()=>{inBackground=true;suspend()});
+window.addEventListener('blur',()=>{
+ if(document.hidden){suspend();return}
+ // Keep an on-screen native clip running in a visible, unfocused pane.
+ inBackground=true;
+ for(const s of book)if(!filmTopic(s)){
+  s.demo?.pause?.();s.demo?.setVisible?.(false);s.face?.prepare?.(false);
+  s.visible=false;s.last=0;s.grab=false;s.resumeDrawing=true
+ }
+});
 window.addEventListener('focus',resume);
 window.addEventListener('pagehide',suspend);
 window.addEventListener('pageshow',resume);
@@ -14041,21 +13882,22 @@ function tick(now){
   const positions=book.map(position);
   book.forEach((s,i)=>syncPosition(s,positions[i],delta))
  }
- if(document.hidden||inBackground||document.querySelector('dialog[open]')||document.fullscreenElement){
+ if(document.hidden||document.querySelector('dialog[open]')||document.fullscreenElement){
   suspend();return
  }
  let next=Infinity;
  for(const s of book){
   if(!s.visible||!s.demo||!auto(s))continue;
-  // Outside a gesture keep one demonstration active, then let the page go idle.
-  // Network time is not part of the demonstration's play-through.
-  if(s.demo.waiting?.()){s.last=0;next=Math.min(next,80);continue}
-  const frame=s.g?clamp((s.cost||0)*2.4,32,65):s.i===0?80:40;
+  // A video has its own clock. Only the procedural demos and gallery
+  // use this frame budget and settle after one pass.
+  if(filmTopic(s)){s.demo.play();continue}
+  if(inBackground)continue;
+  const frame=s.g?clamp((s.cost||0)*2.4,32,65):80;
   const age=now-s.last;
   if(s.last&&age<frame){next=Math.min(next,frame-age);continue}
   const dt=clamp(s.last?age:34,1,145);s.last=now;
   s.elapsedActive+=dt;
-  const limit=s.g===1?[8050,8500,8900,8800][s.i]:s.g===2?[6850,7100,11000,9300][s.i]:[20000,5250,8200][s.i];
+  const limit=s.g===1?[8050,8500,8900,8800][s.i]:s.g===2?[6850,7100,11000,9300][s.i]:20000;
   if(s.elapsedActive>limit+140&&now>scrollUntil){
    s.rest=true;s.travel=0;indicator(s);continue
   }
@@ -14091,11 +13933,29 @@ window.addEventListener('resize',()=>{
 document.fonts.ready.then(layout);
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden)suspend();
- else if(document.hasFocus())resume()
+ else resume()
 });
 document.addEventListener('fullscreenchange',()=>{dirty=true;wake()});
-document.querySelectorAll('dialog').forEach(d=>d.addEventListener('close',()=>{dirty=true;wake()}));
+document.querySelectorAll('dialog').forEach(d=>{
+ d.addEventListener('toggle',()=>{if(d.open)suspend()});
+ d.addEventListener('close',()=>{dirty=true;wake()})
+});
 reduced.addEventListener('change',()=>{book.forEach(s=>s.optIn=false);render()});
 document.addEventListener('survey-lang',render);
 render();
+// A shared link to a film must select the matching sticky scroll step,
+// even though the two tab buttons themselves are at the same height.
+function linkedClip(){
+ const id=location.hash;
+ if(id!=='#objects-2'&&id!=='#objects-3')return;
+ const s=book[0],k=id==='#objects-2'?1:2;
+ requestAnimationFrame(()=>{
+  if(location.hash!==id)return;
+  if(s.mode==='tabs')s.deck.scrollIntoView({block:'start',behavior:'instant'});
+  jump(s,k)
+ })
+}
+window.addEventListener('hashchange',linkedClip);
+window.addEventListener('load',linkedClip,{once:true});
+linkedClip();
 })();

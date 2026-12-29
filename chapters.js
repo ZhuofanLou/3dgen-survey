@@ -115,16 +115,21 @@ const book=['objects','avatars','scenes'].map((key,g)=>({
  root:$('#'+key),g,i:0,saved:[],sel:0,held:new Set(),paused:false,optIn:false,away:false,
  visible:false,phase:0,last:0,played:false,mode:'tabs',demo:null
 }));
+const filmTopic=s=>s.g===0&&s.i>0;
 const auto=s=>!s.rest&&!s.paused&&!s.held.has(s.i)&&!s.away&&(!reduced.matches||s.optIn);
 // Keep each short, silent extract seekable without reopening the feature film.
 // Controls and saved positions use the original film's 24 fps timeline.
 const clips=[],conserve=()=>navigator.connection?.saveData||/2g/.test(navigator.connection?.effectiveType||'');
-const clipPath=i=>'assets/chapters/'+(i===1?'mesh':'unwrap')+'.mp4';
+const clipPath=(i,light=conserve())=>'assets/chapters/'+(i===1?'mesh':'unwrap')+(light?'':'-hd')+'.mp4';
 function clip(i){
- if(clips[i])return clips[i];
+ if(clips[i]){
+  const cached=clips[i];
+  if(!cached.hasAttribute('src')&&!cached.isConnected)cached.src=clipPath(i);
+  return cached
+ }
  const v=clips[i]=document.createElement('video');
  v.playsInline=v.muted=v.defaultMuted=v.disablePictureInPicture=true;
- v.preload='auto';v.poster='assets/edition/parallax'+i+'.webp';
+ v.preload='auto';v.loop=true;
  v.src=clipPath(i);
  return v
 }
@@ -140,6 +145,7 @@ function releaseClips(){
  }
 }
 function prime(i){
+ if(i===1&&location.hash==='#objects-3'&&!book[0].mounted)i=2;
  if(i&&!document.hidden&&!conserve()&&!reduced.matches)clip(i)
 }
 function gallery(container,s){
@@ -174,69 +180,103 @@ function scrub(parent,s){
  const t=text,i=s.i,mesh=i===1,lo=mesh?4.46:9,hi=mesh?8.92:15.92;
  const stops=mesh?[[4.46,t('Surface','曲面')],[5.96,t('Triangles','三角网')],[7.62,t('Quads','四边网')]]:[[9.85,t('Unwrap','展开')],[11.52,t('UV islands','UV 岛')],[12.6,t('PBR maps','材质通道')],[15.82,t('Paint','涂装')]];
  const origin=mesh?107/24:9;
- parent.innerHTML='<div class="chapter-shot"><div class="shot-marks">'+stops.map(([,tag])=>'<button>'+tag+'</button>').join('')+'</div><input aria-label="'+t('Scrub film detail','逐帧查看本段镜头')+'" type="range" step="0.01" min="'+lo+'" max="'+hi+'"></div>';
- const v=clip(i),input=$('input',parent),buttons=[...parent.querySelectorAll('button')];
- v.setAttribute('aria-label',t('Supercar film excerpt','超跑影片片段'));
- parent.firstElementChild.prepend(v);
- let pending=false,blocked=false,marked=-1,requested=0,queuedSeek=true;
+ parent.innerHTML='<div class="chapter-shot" data-loading><div class="shot-film"><button class="shot-retry" hidden></button></div><div class="shot-rail"><input aria-label="'+t('Scrub film detail','逐帧查看本段镜头')+'" type="range" step="0.01" min="'+lo+'" max="'+hi+'"><div class="shot-marks">'+stops.map(([,tag])=>'<button type="button">'+tag+'</button>').join('')+'</div></div></div>';
+ const v=clip(i),shot=parent.firstElementChild,input=$('input',shot),buttons=[...shot.querySelectorAll('.shot-marks button')];
+ const retry=$('.shot-retry',shot);
+ v.setAttribute('aria-label',mesh?t('Surface, triangles and quads','从曲面到三角网和四边网'):t('UV unwrapping and materials','UV 展开和材质贴图'));
+ $('.shot-film',shot).prepend(v);
+ let pending=false,marked=-1,requested=0,queued=true,dragging=false,alive=true;
+ const running=()=>alive&&s.visible&&auto(s)&&!dragging&&!document.hidden&&!document.querySelector('dialog[open]')&&!document.fullscreenElement;
  function reflect(time){
-  s.saved[i]=time;input.value=time;
-  const nearest=stops.reduce((best,[x],k)=>Math.abs(x-time)<Math.abs(stops[best][0]-time)?k:best,0);
+  const at=clamp(time,lo,hi);
+  s.saved[i]=at;input.value=at;
+  input.style.setProperty('--played',(100*(at-lo)/(hi-lo)).toFixed(2)+'%');
+  const nearest=stops.reduce((best,[x],k)=>Math.abs(x-at)<Math.abs(stops[best][0]-at)?k:best,0);
   if(marked!==nearest){
    marked=nearest;buttons.forEach((b,k)=>b.setAttribute('aria-pressed',String(k===nearest)))
   }
  }
- function handleSeek(){
+ function apply(){
   requested=0;
-  if(!queuedSeek||!v.readyState||v.seeking)return;
-  queuedSeek=false;
+  if(!queued||!v.readyState||v.seeking)return;
+  queued=false;
   const pos=clamp(s.saved[i]-origin,0,v.duration-1/48);
   if(Math.abs(v.currentTime-pos)>.005)v.currentTime=pos
  }
- // Coalesce fast scrubs. Finish on the exact requested frame even if a
- // previous seek is still being decoded when the pointer is released.
  function seek(time){
-  reflect(time);queuedSeek=true;
-  if(!requested)requested=requestAnimationFrame(handleSeek)
+  reflect(time);queued=true;
+  if(!requested)requested=requestAnimationFrame(apply)
  }
- input.oninput=()=>seek(+input.value);
- buttons.forEach((b,k)=>b.onclick=()=>seek(stops[k][0]));
- v.onloadedmetadata=v.onseeked=()=>{if(!requested&&queuedSeek)handleSeek()};
- reflect(s.saved[i]??(auto(s)?lo:stops[1][0]));
- handleSeek();
- const ahead=()=>{if(s.visible&&mesh)prime(2)};
- v.onloadeddata=ahead;
- if(v.readyState>=2)ahead();
+ function pause(){v.autoplay=false;v.pause()}
  function play(){
-  if(!pending&&!blocked&&v.paused&&!v.ended){
-   pending=true;v.play().catch(err=>{blocked=err.name==='NotAllowedError'}).finally(()=>pending=false)
-  }
+  if(!running()||pending||!v.paused||!v.hasAttribute('src')||v.error)return;
+  v.muted=true;v.autoplay=true;pending=true;
+  v.play().catch(err=>{
+   if(alive&&running()&&err.name==='NotAllowedError'){
+    s.held.add(i);indicator(s)
+   }
+  }).finally(()=>{
+   pending=false;
+   if(alive&&running()&&v.paused&&!v.error&&v.readyState>=3&&!v.seeking)wake()
+  })
  }
- v.onerror=()=>{s.rest=true;indicator(s)};
- if(v.error)v.load();
- s.demo={
-  waiting(){
-   // Some mobile browsers ignore preload until play() is requested.
-   if(v.readyState<2&&!v.error)play();
-   return requested||v.seeking||v.readyState<2||(!v.paused&&v.readyState<3&&!v.ended)
-  },
-  tick(dt,delta){
-   const time=origin+v.currentTime;
-   if(v.ended||time>=hi){seek(lo);return}
-   if(blocked){seek(Math.min(hi,time+dt/1000));return}
-   play();
-   const rate=.84+Math.min(.58,delta*38);if(Math.abs(v.playbackRate-rate)>.1)v.playbackRate=rate;
-   reflect(Math.max(lo,time))
-  },
-  pause(){v.pause()},
-  restore(){
-   if(v.hasAttribute('src'))return;
-   queuedSeek=true;blocked=false;v.src=clipPath(i)
-  },
-  resume(){if(v.error)v.load();blocked=false;play()},
-  destroy(){cancelAnimationFrame(requested);v.onloadedmetadata=v.onloadeddata=v.onseeked=v.onerror=null;v.pause()}
+ // Give the playing clip the available bandwidth until it is buffered.
+ function ahead(){
+  if(!mesh||!s.visible||clips[2]?.hasAttribute('src')||!v.buffered.length)return;
+  if(v.buffered.end(v.buffered.length-1)>=v.duration-.1)prime(2)
+ }
+ function ready(){
+  if(v.readyState>=2){
+   shot.removeAttribute('data-loading');
+   ahead()
+  }
+  play()
+ }
+ // Playback is native and loops only while this panel is visible.
+ // Markers seek without latching pause. Dragging keeps a manual pause intact.
+ input.onpointerdown=e=>{
+  if(e.button!==0)return;
+  input.setPointerCapture(e.pointerId);dragging=true;pause()
  };
- return '<span>'+t('Original film','原创短片')+'</span>';
+ input.oninput=()=>seek(+input.value);
+ input.onlostpointercapture=input.onpointerup=input.onpointercancel=()=>{dragging=false;play()};
+ buttons.forEach((b,k)=>b.onclick=()=>{seek(stops[k][0]);play()});
+ v.onclick=()=>$('.flow-play',s.root).click();
+ v.onloadedmetadata=v.onseeked=()=>{if(!requested)apply();ready()};
+ v.onprogress=ahead;
+ v.onloadeddata=v.oncanplay=v.onplaying=ready;
+ v.onwaiting=()=>{if(!v.readyState)shot.setAttribute('data-loading','')};
+ v.ontimeupdate=()=>{
+  if(!dragging&&!v.seeking&&!queued&&v.readyState>=2)reflect(origin+v.currentTime);
+  ahead()
+ };
+ v.onerror=()=>{
+  if(v.src.endsWith('-hd.mp4')){
+   queued=true;v.src=clipPath(i,true);play();return
+  }
+  shot.removeAttribute('data-loading');retry.hidden=false;
+  retry.textContent=t('Retry video','重新加载视频');
+  s.held.add(i);indicator(s)
+ };
+ function restore(){
+  if(v.hasAttribute('src')&&!v.error)return;
+  queued=true;retry.hidden=true;shot.setAttribute('data-loading','');
+  v.src=clipPath(i)
+ }
+ retry.onclick=()=>{restore();s.held.delete(i);s.optIn=true;indicator(s)};
+ reflect(s.saved[i]??(auto(s)?lo:stops[1][0]));
+ restore();apply();
+ s.demo={
+  play,pause,restore,
+  resume(){restore();play()},
+  destroy(){
+   alive=false;cancelAnimationFrame(requested);pause();
+   v.onloadedmetadata=v.onseeked=v.onloadeddata=v.oncanplay=v.onplaying=null;
+   v.ontimeupdate=v.onwaiting=v.onerror=v.onclick=null
+  }
+ };
+ ready();
+ return '<span>'+t('Looping clip','循环短片')+' · '+(mesh?'4.5':'7')+' s</span>';
 }
 function focusDemo(s){
  const {root,g,i}=s,t=text;
@@ -297,11 +337,10 @@ function focusDemo(s){
  if(!reduced.matches&&active.animate)active.animate([{opacity:.42,transform:'translateY(5px)'},{opacity:1,transform:'none'}],{duration:300,easing:'ease-out'});
 }
 function visibleDemo(s){
- const on=s.visible&&!document.hidden&&!inBackground;
+ const on=s.visible&&!document.hidden&&(!inBackground||filmTopic(s));
  s.demo?.setVisible?.(on);
- if(!s.g&&on)s.demo?.restore?.();
+ if(filmTopic(s)&&on){s.demo?.restore?.();s.demo?.play?.()}
  if(!s.g&&on&&s.i===0)prime(1);
- if(!s.g&&on&&s.i===1&&clips[1]?.readyState>=2)prime(2);
  if(s.g!==1)return;
  const warm=on&&s.i<2;
  if(warm&&!s.face){
@@ -333,15 +372,17 @@ function create(s){
   e.preventDefault();jump(s,to);s.rail.children[to].focus({preventScroll:true})
  };
  $('.flow-play',root).onclick=()=>{
-  if(auto(s))s.paused=true;
+  if(auto(s)){
+   if(!s.g)s.held.add(s.i);else s.paused=true
+  }
   else{s.paused=false;s.rest=false;s.elapsedActive=0;s.travel=0;const edited=s.held.delete(s.i);s.optIn=true;if(edited)s.demo?.resume?.()}
   indicator(s)
  };
  const take=e=>{
-  if(e.target.closest('canvas,input,button,select'))hold(s);
+  if(!filmTopic(s)&&e.target.closest('canvas,input,button,select'))hold(s);
  };
  s.viewport.addEventListener('pointerdown',e=>{
-  if(e.target.closest('input,canvas')&&e.button===0){
+  if(!filmTopic(s)&&e.target.closest('input,canvas')&&e.button===0){
    clearTimeout(s.finish);
    s.grab=true;s.demo?.setQuality?.('drag')
   }
@@ -391,6 +432,7 @@ function paint(ch,g){
 }
 function select(s,k,force=false){
  if(s.i===k&&!force)return;
+ if(!s.g&&reduced.matches&&s.i!==k)s.optIn=false;
  s.i=k;
  [...s.rail.children].forEach((b,j)=>{
   if(s.mode==='read'){
@@ -544,11 +586,11 @@ function syncPosition(s,pos,delta){
   s.boost=clamp((s.boost||0)+Math.abs(delta)/s.step,0,.42)
  }
  s.visible=on;
- if(was!==on)visibleDemo(s)
+ if(was!==on||(!inBackground&&s.resumeDrawing)){s.resumeDrawing=false;visibleDemo(s)}
 }
 function wake(){
  clearTimeout(sleepTimer);sleepTimer=0;
- if(!ticking&&!document.hidden&&!inBackground)ticking=requestAnimationFrame(tick)
+ if(!ticking&&!document.hidden)ticking=requestAnimationFrame(tick)
 }
 function suspend(){
  cancelAnimationFrame(ticking);ticking=0;
@@ -559,7 +601,15 @@ function suspend(){
  })
 }
 function resume(){inBackground=false;dirty=true;wake()}
-window.addEventListener('blur',()=>{inBackground=true;suspend()});
+window.addEventListener('blur',()=>{
+ if(document.hidden){suspend();return}
+ // Keep an on-screen native clip running in a visible, unfocused pane.
+ inBackground=true;
+ for(const s of book)if(!filmTopic(s)){
+  s.demo?.pause?.();s.demo?.setVisible?.(false);s.face?.prepare?.(false);
+  s.visible=false;s.last=0;s.grab=false;s.resumeDrawing=true
+ }
+});
 window.addEventListener('focus',resume);
 window.addEventListener('pagehide',suspend);
 window.addEventListener('pageshow',resume);
@@ -572,21 +622,22 @@ function tick(now){
   const positions=book.map(position);
   book.forEach((s,i)=>syncPosition(s,positions[i],delta))
  }
- if(document.hidden||inBackground||document.querySelector('dialog[open]')||document.fullscreenElement){
+ if(document.hidden||document.querySelector('dialog[open]')||document.fullscreenElement){
   suspend();return
  }
  let next=Infinity;
  for(const s of book){
   if(!s.visible||!s.demo||!auto(s))continue;
-  // Outside a gesture keep one demonstration active, then let the page go idle.
-  // Network time is not part of the demonstration's play-through.
-  if(s.demo.waiting?.()){s.last=0;next=Math.min(next,80);continue}
-  const frame=s.g?clamp((s.cost||0)*2.4,32,65):s.i===0?80:40;
+  // A video has its own clock. Only the procedural demos and gallery
+  // use this frame budget and settle after one pass.
+  if(filmTopic(s)){s.demo.play();continue}
+  if(inBackground)continue;
+  const frame=s.g?clamp((s.cost||0)*2.4,32,65):80;
   const age=now-s.last;
   if(s.last&&age<frame){next=Math.min(next,frame-age);continue}
   const dt=clamp(s.last?age:34,1,145);s.last=now;
   s.elapsedActive+=dt;
-  const limit=s.g===1?[8050,8500,8900,8800][s.i]:s.g===2?[6850,7100,11000,9300][s.i]:[20000,5250,8200][s.i];
+  const limit=s.g===1?[8050,8500,8900,8800][s.i]:s.g===2?[6850,7100,11000,9300][s.i]:20000;
   if(s.elapsedActive>limit+140&&now>scrollUntil){
    s.rest=true;s.travel=0;indicator(s);continue
   }
@@ -622,11 +673,29 @@ window.addEventListener('resize',()=>{
 document.fonts.ready.then(layout);
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden)suspend();
- else if(document.hasFocus())resume()
+ else resume()
 });
 document.addEventListener('fullscreenchange',()=>{dirty=true;wake()});
-document.querySelectorAll('dialog').forEach(d=>d.addEventListener('close',()=>{dirty=true;wake()}));
+document.querySelectorAll('dialog').forEach(d=>{
+ d.addEventListener('toggle',()=>{if(d.open)suspend()});
+ d.addEventListener('close',()=>{dirty=true;wake()})
+});
 reduced.addEventListener('change',()=>{book.forEach(s=>s.optIn=false);render()});
 document.addEventListener('survey-lang',render);
 render();
+// A shared link to a film must select the matching sticky scroll step,
+// even though the two tab buttons themselves are at the same height.
+function linkedClip(){
+ const id=location.hash;
+ if(id!=='#objects-2'&&id!=='#objects-3')return;
+ const s=book[0],k=id==='#objects-2'?1:2;
+ requestAnimationFrame(()=>{
+  if(location.hash!==id)return;
+  if(s.mode==='tabs')s.deck.scrollIntoView({block:'start',behavior:'instant'});
+  jump(s,k)
+ })
+}
+window.addEventListener('hashchange',linkedClip);
+window.addEventListener('load',linkedClip,{once:true});
+linkedClip();
 })();

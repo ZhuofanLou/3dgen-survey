@@ -695,15 +695,15 @@ const approaching=new IntersectionObserver(entries=>{
  clearTimeout(warmTimer);
  if(entries.at(-1).isIntersecting&&!loaded&&!economize()&&!document.hidden)
   warmTimer=setTimeout(prepareViewer,90)
-},{rootMargin:'0px 0px 1900px'});
-approaching.observe(pipeline);
+},{rootMargin:'0px 0px 2120px'});
+approaching.observe(surface);
 const lazyViewer=new IntersectionObserver(entries=>{
  clearTimeout(studioTimer);
  const near=entries.at(-1).isIntersecting;
  if(near&&!loaded)studioTimer=setTimeout(startViewer,35);
  if(!near&&!loaded){viewerWanted=false;surface.removeAttribute('aria-busy')}
-},{rootMargin:'0px 0px 660px'});
-lazyViewer.observe(pipeline);
+},{rootMargin:'0px 0px 890px'});
+lazyViewer.observe(surface);
 for(const type of ['pointerover','focusin','pointerdown']){
  document.addEventListener(type,e=>{
   if(loaded||loadingThree||window.THREE||economize())return;
