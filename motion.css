@@ -1,0 +1,253 @@
+/* Isolated, responsive styles for the native-motion study. */
+#motion-lab {
+  --ml-paper:#0d1722;
+  --ml-ink:#f6f5f0;
+  --ml-muted:#a6b7c8;
+  --ml-line:#ffffff21;
+  --ml-accent:#ff8a50;
+  --ml-hot:#ff9f64;
+  --ml-muted-track:#ffffff20;
+  color:var(--ml-ink);
+  container:motion / inline-size;
+  font:inherit;
+  font-size:14px;
+  font-variant-numeric:tabular-nums;
+  line-height:1.38;
+  text-align:left;
+  max-width:100%;
+  min-width:0;
+  isolation:isolate;
+}
+#motion-lab *,#motion-lab *::before,#motion-lab *::after { box-sizing:border-box }
+#motion-lab [hidden] { display:none!important }
+#motion-lab :is(button,input) {
+  appearance:none;
+  -webkit-appearance:none;
+  font:inherit;
+  color:inherit;
+  background:none;
+  box-shadow:none;
+  border:0;
+  padding:0;
+  margin:0;
+  min-width:0;
+  text-transform:none;
+  letter-spacing:inherit;
+  cursor:pointer;
+  touch-action:manipulation;
+}
+#motion-lab button { display:inline-flex;align-items:center;justify-content:center;gap:7px;border-radius:9px;white-space:nowrap;font-weight:500;line-height:1.3 }
+#motion-lab button:disabled,#motion-lab input:disabled { cursor:default;opacity:.5 }
+#motion-lab :is(button,canvas,input):focus-visible { outline:2px solid var(--ml-accent);outline-offset:2px }
+#motion-lab svg { flex:none;display:block;width:17px;height:17px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.65 }
+#motion-lab .ml-top,#motion-lab .ml-notes,#motion-lab .ml-control {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+}
+#motion-lab .ml-top { margin:0 0 14px }
+#motion-lab .ml-tabs { display:flex;flex-wrap:wrap;align-items:center;gap:5px }
+#motion-lab .ml-tabs button { padding:11px 16px;color:var(--ml-muted);background:#ffffff04;border:1px solid var(--ml-line);transition:background .15s,color .15s }
+#motion-lab .ml-tabs button:hover { color:var(--ml-ink);background:#ffffff09 }
+#motion-lab .ml-tabs button[aria-pressed="true"] { color:var(--ml-ink);background:#ff8a5015;border-color:#ff955dc9;font-weight:550 }
+#motion-lab .ml-tabs button[aria-pressed="true"] svg { color:var(--ml-accent);stroke-width:2 }
+#motion-lab .ml-orbit { display:flex;align-items:center;gap:6px;color:var(--ml-muted);font-size:12px }
+#motion-lab .ml-work { position:relative;background:#243341;border:1px solid var(--ml-line);border-radius:16px;overflow:hidden }
+#motion-lab .ml-grid { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px }
+#motion-lab .ml-panel { position:relative;display:flex;flex-direction:column;min-width:0;background:radial-gradient(ellipse at center 36%,#1b3345,#0e1c2a 58%,#0d1722) }
+#motion-lab .ml-title { display:flex;align-items:center;justify-content:space-between;font-size:clamp(14px,1.2cqw,17px);font-weight:550;line-height:1.3;letter-spacing:-.025em;padding:15px 17px 0 }
+#motion-lab .ml-stage { position:relative;aspect-ratio:1.36/1;margin:4px 4px 8px;overflow:hidden }
+#motion-lab[data-object="chair"] .ml-stage { aspect-ratio:1/1.03 }
+#motion-lab[data-object="garlic-press"] .ml-stage { aspect-ratio:1.14/1 }
+#motion-lab .ml-stage canvas { position:absolute;inset:0;display:block;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none }
+#motion-lab .ml-stage canvas:active { cursor:grabbing }
+#motion-lab .ml-stage canvas:focus-visible { outline-offset:-3px }
+#motion-lab .ml-mark { position:absolute;width:17px;height:17px;border-radius:50%;border:2px solid var(--ml-accent);box-shadow:0 0 14px 3px #ff8a50a3,inset 0 0 0 1px #411c10;transform:translate(-50%,-50%);pointer-events:none }
+#motion-lab .ml-data { padding:14px clamp(11px,1.5cqw,20px) 17px;margin-top:auto;background:var(--ml-paper);border-top:1px solid var(--ml-line) }
+#motion-lab .ml-values { display:flex;justify-content:space-between;gap:5px;margin-bottom:13px }
+#motion-lab .ml-values>div:last-child { text-align:right }
+#motion-lab .ml-values span,#motion-lab .ml-label { color:var(--ml-muted);font-size:12px;line-height:1.25 }
+#motion-lab .ml-values b { display:block;white-space:nowrap;font-weight:510;letter-spacing:-.025em;font-size:clamp(16px,1.43cqw,20px);line-height:1.5 }
+#motion-lab .ml-tracks { display:grid;gap:10px }
+#motion-lab .ml-track { display:grid;gap:6px;grid-template-columns:1fr auto;width:100%;font-weight:400;font-size:12px;text-align:left;line-height:1.25;white-space:normal;align-items:baseline }
+#motion-lab button.ml-track:hover :is(.ml-label,.ml-count),#motion-lab .ml-track.ml-current :is(.ml-label,.ml-count) { color:var(--ml-hot) }
+#motion-lab button.ml-track:hover .ml-label { text-decoration:underline;text-underline-offset:2px }
+#motion-lab .ml-count { font-weight:550;white-space:nowrap }
+#motion-lab .ml-current .ml-label::before { content:"";display:inline-block;width:6px;height:6px;vertical-align:.12em;background:var(--ml-accent);border-radius:50%;margin-right:5px }
+#motion-lab .ml-band { position:relative;display:block;grid-column:1/-1;height:5px;background:var(--ml-muted-track);border-radius:3px }
+#motion-lab .ml-band i { position:absolute;top:0;bottom:0;background:var(--ml-accent);border-radius:1px }
+#motion-lab .ml-band::after { content:"";position:absolute;top:-3px;left:var(--ml-cursor);height:12px;width:2px;background:var(--ml-ink);box-shadow:0 0 0 1px #0d1722;transform:translateX(-50%);border-radius:1px }
+#motion-lab .ml-empty :is(.ml-stage,.ml-data) { display:none }
+#motion-lab .ml-absent { display:flex;flex:auto;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:22px 12px;color:var(--ml-muted);min-height:190px }
+#motion-lab .ml-absent svg { width:26px;height:26px;stroke:#93a7b9;stroke-width:1.25;margin-bottom:13px }
+#motion-lab .ml-absent strong { font-size:14px;line-height:1.3;font-weight:600;color:var(--ml-ink);margin:0 0 7px }
+#motion-lab .ml-absent span { font-size:12px;line-height:1.5;max-width:22ch }
+#motion-lab .ml-message { position:absolute;inset:0 0 62px;z-index:1;display:flex;gap:9px;align-items:center;justify-content:center;background:var(--ml-paper);text-align:center;color:var(--ml-muted) }
+#motion-lab .ml-message:not([hidden]) + .ml-control { margin-top:1px }
+#motion-lab .ml-retry { text-decoration:underline;text-underline-offset:3px;color:var(--ml-hot) }
+#motion-lab .ml-grid:has(+ .ml-message:not([hidden])) { min-height:clamp(310px,36cqw,460px) }
+#motion-lab .ml-control { margin-top:1px;background:var(--ml-paper);padding:13px 17px;gap:12px }
+#motion-lab .ml-play { min-width:84px;min-height:36px;padding:6px 11px;background:var(--ml-accent);color:#181918;font-size:13px;font-weight:650 }
+#motion-lab .ml-play svg { fill:currentColor;stroke:none;width:16px;height:16px }
+#motion-lab .ml-play:hover:enabled { background:#ffac80 }
+#motion-lab .ml-progress { font-size:14px;font-weight:650;min-width:4.7ch;line-height:1.2;color:var(--ml-ink);text-align:right }
+#motion-lab .ml-index { min-width:12ch;font-size:12px;color:var(--ml-muted);white-space:nowrap;text-align:right }
+#motion-lab #ml-time {
+  flex:1;display:block;width:auto;min-width:35px;max-width:none;height:36px;cursor:pointer;
+  background:linear-gradient(to right,var(--ml-accent) 0 var(--ml-time,0%),var(--ml-muted-track) var(--ml-time,0%) 100%) no-repeat center / 100% 4px;
+  border-radius:0;touch-action:pan-y;
+}
+#motion-lab #ml-time::-webkit-slider-thumb { appearance:none;-webkit-appearance:none;width:14px;height:14px;border-radius:50%;border:2px solid #ffd4bd;background:var(--ml-accent);box-shadow:0 0 0 1px var(--ml-accent) }
+#motion-lab #ml-time::-moz-range-thumb { width:13px;height:13px;border-radius:50%;border:2px solid #fff;background:var(--ml-accent);box-shadow:0 0 0 1px var(--ml-accent) }
+#motion-lab .ml-view { display:flex;align-items:center;gap:1px;padding-left:12px;border-left:1px solid var(--ml-line) }
+#motion-lab .ml-view button { min-height:35px;min-width:34px;font-size:13px }
+#motion-lab .ml-view .ml-reset { padding:0 7px }
+#motion-lab .ml-view button:enabled:hover { background:#ffffff0d }
+#motion-lab .ml-notes { margin-top:12px;color:var(--ml-muted);font-size:12px;flex-wrap:wrap;gap:8px 15px }
+#motion-lab .ml-legend { display:flex;gap:6px 14px;align-items:center;flex-wrap:wrap }
+#motion-lab .ml-legend span { display:flex;align-items:center;gap:6px }
+#motion-lab .ml-legend i { width:9px;height:9px;display:inline-block;background:#a6b5c1;border-radius:2px }
+#motion-lab .ml-legend .ml-moving { background:#58c7e9 }
+#motion-lab .ml-legend .ml-legs { background:#ddbf7c }
+#motion-lab .ml-legend .ml-hit { background:var(--ml-accent) }
+
+/* First-crossing shortcuts use the archived test intervals for the current object. */
+#motion-lab .ml-events{margin-top:1px;display:flex;min-height:53px;align-items:center;padding:10px 18px;gap:7px 10px;flex-wrap:wrap;color:var(--ml-muted);font-size:12px;background:#0a121c}
+#motion-lab .ml-events>span{margin-right:5px}
+#motion-lab .ml-events button{padding:6px 11px;color:var(--ml-ink);border:1px solid #ffffff28;border-radius:24px;font-size:12px;transition:border-color .2s,background .2s}
+#motion-lab .ml-events button:hover,#motion-lab .ml-events .ml-here{border-color:#ff995893;background:#ff8a5012}
+#motion-lab .ml-events strong{font-weight:550;color:var(--ml-hot);font-variant-numeric:tabular-nums}
+#motion-lab .ml-events svg{height:13px;width:13px;color:var(--ml-accent);stroke-width:2}
+#motion-lab .ml-step{display:flex;gap:1px}
+#motion-lab .ml-step button,#motion-lab .ml-detail{width:31px;height:31px;color:var(--ml-muted);border:1px solid transparent}
+#motion-lab .ml-step button:hover:enabled,#motion-lab .ml-detail:hover{background:#ffffff10;color:var(--ml-ink)}
+#motion-lab .ml-step svg{width:16px;height:16px}
+#motion-lab .ml-detail{border-color:#ffffff16;border-radius:50%}
+#motion-lab .ml-detail svg{width:16px;height:16px}
+#motion-lab .ml-overlap .ml-detail{color:var(--ml-accent);border-color:#ff8a5069}
+#motion-lab .ml-overlap .ml-data{background:linear-gradient(180deg,#ff8a5008,transparent),var(--ml-paper)}
+#motion-lab .ml-speed{border:1px solid var(--ml-line);border-radius:22px;font-size:12px;min-width:54px;min-height:32px}
+#motion-lab .ml-speed:enabled:hover{color:var(--ml-hot);border-color:var(--ml-accent)}
+#motion-lab .ml-solo{grid-template-columns:1fr}
+#motion-lab .ml-solo .ml-panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(210px,28%);grid-template-rows:auto 1fr}
+#motion-lab .ml-solo .ml-panel .ml-title{grid-column:1;padding:15px 17px}
+#motion-lab .ml-solo .ml-panel .ml-stage{grid-column:1;aspect-ratio:auto;height:clamp(280px,26cqw,360px)}
+#motion-lab .ml-solo .ml-data{grid-column:2;grid-row:1/3;align-self:stretch;margin:0;display:flex;flex-direction:column;justify-content:center;gap:18px;border-top:0;border-left:1px solid var(--ml-line)}
+#motion-lab .ml-solo .ml-values{flex-direction:column;gap:17px}
+#motion-lab .ml-solo .ml-values>div:last-child{text-align:left}
+#motion-lab .ml-solo .ml-values b{font-size:26px}
+#motion-lab .ml-solo .ml-tracks{gap:18px}
+#motion-lab .ml-solo .ml-detail{color:var(--ml-hot);border-color:var(--ml-hot)}
+#motion-lab .ml-empty{background:repeating-linear-gradient(-45deg,#15222f 0 1px,#101b27 1px 8px)}
+#motion-lab .ml-empty .ml-title{color:#a6b7c8}
+@container motion (max-width:850px) {
+  #motion-lab .ml-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #motion-lab .ml-stage { aspect-ratio:1.68/1 }
+  #motion-lab[data-object="chair"] .ml-stage { aspect-ratio:1.14/1 }
+  #motion-lab .ml-title { padding-top:12px }
+  #motion-lab .ml-data { padding:10px 14px 14px }
+  #motion-lab .ml-values { margin-bottom:9px }
+  #motion-lab .ml-orbit { display:none }
+  #motion-lab .ml-top { flex-wrap:wrap;margin-bottom:10px }
+  #motion-lab .ml-tabs { width:100%;justify-content:space-between }
+  #motion-lab .ml-tabs button { padding:9px 8px }
+  #motion-lab .ml-control { gap:10px;padding:11px 12px }
+  #motion-lab .ml-view { padding-left:6px }
+}
+@container motion (max-width:640px) {
+  #motion-lab .ml-tabs svg,#motion-lab .ml-index,#motion-lab .ml-reset span { display:none }
+  #motion-lab .ml-view { gap:0 }
+  #motion-lab .ml-grid:has(+ .ml-message:not([hidden])) { min-height:480px }
+  #motion-lab .ml-data { padding:10px 10px 13px }
+  #motion-lab .ml-stage { aspect-ratio:1.45/1 }
+  #motion-lab .ml-title { font-size:14px }
+  #motion-lab .ml-values b { font-size:14px }
+  #motion-lab .ml-legend { gap:6px 10px }
+  #motion-lab .ml-tracks { gap:8px }
+}
+@container motion (max-width:450px) {
+  #motion-lab .ml-tabs { gap:4px }
+  #motion-lab .ml-tabs button { padding:8px 5px;font-size:11.5px;letter-spacing:-.015em;min-height:36px }
+  #motion-lab .ml-control { padding:8px;gap:7px }
+  #motion-lab .ml-view { border:0;padding:0 }
+  #motion-lab .ml-play { min-width:36px;padding:6px }
+  #motion-lab .ml-play span { display:none }
+  #motion-lab .ml-progress { font-size:12px }
+  #motion-lab .ml-title { font-size:12px;padding:9px 7px 0 9px }
+  #motion-lab .ml-values span,#motion-lab .ml-track,#motion-lab .ml-label { font-size:11px }
+  #motion-lab .ml-values b { font-size:13px }
+  #motion-lab .ml-track { gap:5px }
+  #motion-lab .ml-data { padding:8px 8px 11px }
+  #motion-lab .ml-absent strong { font-size:13px }
+  #motion-lab .ml-absent { padding:15px 8px }
+}
+@container motion (max-width:350px) {
+  #motion-lab .ml-tabs { display:grid;grid-template-columns:1fr 1fr;gap:3px }
+  #motion-lab .ml-tabs svg { display:block;width:15px;height:15px }
+  #motion-lab .ml-title { font-size:12px }
+  #motion-lab .ml-values b { font-size:12px }
+  #motion-lab .ml-values span { font-size:10px }
+  #motion-lab .ml-track { gap:5px 2px }
+  #motion-lab .ml-label,#motion-lab .ml-count { font-size:10px }
+  #motion-lab .ml-stage { margin:2px 2px 5px }
+}
+@media (max-width:850px) {
+  @supports not (container-type:inline-size) {
+    #motion-lab .ml-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    #motion-lab .ml-tabs button { padding:6px;font-size:12px }
+    #motion-lab .ml-view { padding:0 }
+    #motion-lab .ml-tabs svg,#motion-lab .ml-orbit,#motion-lab .ml-index,#motion-lab .ml-reset span { display:none }
+  }
+}
+
+@container motion (max-width:850px){
+ #motion-lab .ml-solo{grid-template-columns:1fr}
+ #motion-lab .ml-tabs button{flex:1}
+ #motion-lab .ml-index{display:none}
+ #motion-lab .ml-control{gap:8px}
+ #motion-lab .ml-events{padding:10px 12px}
+ #motion-lab .ml-title{padding-inline:12px}
+}
+@container motion (max-width:640px){
+ #motion-lab .ml-control{display:grid;grid-template-columns:auto 1fr auto auto;gap:5px 9px;padding:10px}
+ #motion-lab .ml-progress{grid-row:1;grid-column:1}
+ #motion-lab #ml-time{grid-row:1;grid-column:2/5;width:100%;height:27px}
+ #motion-lab .ml-play{min-width:38px;padding:6px}
+ #motion-lab .ml-play span{display:none}
+ #motion-lab .ml-view{border:0;padding:0;justify-content:flex-end}
+ #motion-lab .ml-view button{min-width:30px}
+ #motion-lab .ml-control .ml-view .ml-reset{padding:0}
+ #motion-lab .ml-control .ml-step{justify-self:start}
+ #motion-lab .ml-tabs{gap:5px}
+ #motion-lab .ml-tabs button{padding:8px 5px;font-size:12px}
+ #motion-lab .ml-solo .ml-panel{display:flex}
+ #motion-lab .ml-solo .ml-panel .ml-stage{height:clamp(230px,68cqw,340px)}
+ #motion-lab .ml-solo .ml-data{gap:4px;border-top:1px solid var(--ml-line);border-left:0;padding:14px 17px 18px}
+ #motion-lab .ml-solo .ml-values{flex-direction:row}
+ #motion-lab .ml-solo .ml-values>div:last-child{text-align:right}
+ #motion-lab .ml-solo .ml-values b{font-size:18px}
+ #motion-lab .ml-solo .ml-tracks{gap:10px}
+ #motion-lab .ml-events{font-size:11.5px;gap:7px}
+ #motion-lab .ml-events>span{flex:1 1 100%}
+ #motion-lab .ml-events button{font-size:11px;gap:4px;padding:6px 8px}
+}
+@container motion (max-width:490px){
+ #motion-lab .ml-title{padding:9px 7px 0 9px}
+ #motion-lab .ml-detail{width:26px;height:26px}
+ #motion-lab .ml-detail svg{width:14px;height:14px}
+ #motion-lab .ml-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+ #motion-lab .ml-tabs svg{display:block;width:15px;height:15px}
+ #motion-lab .ml-legend span{font-size:11px}
+ #motion-lab .ml-values b{font-size:12.5px}
+ #motion-lab .ml-how{font-size:11px;line-height:1.52}
+ #motion-lab .ml-absent{min-height:155px}
+}
+@container motion (max-width:350px){
+ #motion-lab .ml-control{gap:4px}
+ #motion-lab .ml-speed{min-width:42px;font-size:11px}
+ #motion-lab .ml-title{font-size:11px}
+ #motion-lab .ml-view button{min-width:26px}
+ #motion-lab .ml-events{padding:10px 8px}
+ #motion-lab .ml-events button{padding:6px 7px}
+ #motion-lab .ml-values b{font-size:11px}
+ #motion-lab .ml-step button{width:27px}
+}
+@media(prefers-reduced-motion:reduce){#motion-lab *{transition:none!important}}

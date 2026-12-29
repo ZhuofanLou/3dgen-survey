@@ -1,0 +1,52 @@
+# From Visual Synthesis to Interactive Worlds
+
+**Toward Production-Ready 3D Asset Generation**
+
+[Interactive site](https://zhuofanlou.github.io/) · [Survey PDF](https://zhuofanlou.github.io/downloads/paper.pdf) · [arXiv](https://arxiv.org/abs/2604.23629) · [Bibliography](https://zhuofanlou.github.io/downloads/references.bib)
+
+Explore [general objects and props](https://zhuofanlou.github.io/#objects), [characters and avatars](https://zhuofanlou.github.io/#avatars) and [scenes and environments](https://zhuofanlou.github.io/#scenes) through 11 interactive topics. See the six-model reconstruction comparison and replay measured motion in the four-model study.
+
+The original project page linked in the manuscript is maintained separately. This repository hosts the interactive edition on ZhuofanLou’s GitHub Pages site.
+
+## Running locally
+
+Open [index.html](index.html) in a current browser. Keep the folders together. The page uses bundled scripts, fonts, data and media. It works offline without a server. Following an arXiv, DOI, project or license link opens an external site.
+
+The default language is English. Use 中文 in the header to switch the interface, headings, scene notes and explanatory text. Paper titles, author names and English labels within the footage stay in their original form. Select an author for the abstract, affiliations and chapter links.
+
+## Reading by asset type
+
+The three cover links open the main survey chapters. Scroll through the 11 topics to advance the demonstrations. On a large screen, each chapter holds the model beside its explanation. On portrait phones, the model stays above the scrolling text. On short screens, select topics in the chapter bar. Each illustrated topic plays a cycle on entry, then rests. Scroll again or use the play button to replay it. Dragging uses a lighter mesh and restores fine detail when the gesture ends. The circular button beside each caption pauses and resumes the demonstration. Adjusting a slider, dragging a model or choosing a display setting gives the reader control of that topic. With reduced motion enabled, use the tabs and play buttons to start each demonstration explicitly.
+
+The film starts muted on its first visit. The static comparison sweeps across the two archived renders once. Motion Lab plays one pass through the saved poses when the panel comes into view. Manual input takes priority.
+
+Each topic has a link to the corresponding PDF page and a filter for its references. Bracketed numbers open bibliography pages in the bundled PDF. The counts reflect the locations recorded in the bibliography index. A paper can appear in several topics or only at chapter level.
+
+- **§4 General objects and props** — Step through the eight results in Fig. 4, compare illustrated mesh patterns, and scrub from UV unwrapping to material channels. The supercar shots illustrate the production process. The colored grid is a visual aid.
+- **§5 Characters and avatars** — Four original 3D illustrations cover skeletal pose, full-body synthesis with a separate garment, facial expressions under a moving light and two-bone linear blend skinning. The garment follows a procedural gait cycle. The face interpolates between expression meshes with shared topology. Change the light independently to separate expression from shading.
+- **§6 Scenes and environments** — Move a chair across the approach to a desk, change the furniture, rotate a procedural landscape and adjust the sun. In the last topic, open a drawer, leave the room and return. The page keeps the drawer position in memory for this demonstration. A planar clearance check limits travel when the chair is in the way.
+
+Figures 1 and 4 are reproduced from the bundled manuscript. The original author and method credits are given there. The avatar and scene illustrations are teaching examples. Clothing and room interactions use procedural controls and geometric checks. The measured reconstruction and motion studies have separate sections and data sources below.
+
+## Interactive edition
+
+- **Opening and film** — Scrub the cover, preview a frame or jump to a stage. Select Inspect in 3D during a supercar shot to inspect the corresponding model state. The two original MP4s are unchanged. Only the driving film has sound. Playback starts muted.
+- **Guide** — Choose one of the nine chapters. Each paper thumbnail opens its first page in the local PDF. Citation counts refer to records used by that chapter. The same work can be cited in several chapters.
+- **3D Studio** — The car uses geometry and material channels exported from the two Blender scenes. The wire pattern is a sparse visual guide to the shell topology. Drag to orbit, use Alt + wheel to zoom or choose a preset. Unfold the two UV islands, select the paint, base color, roughness or normal view and separate the wheel assemblies. See in film returns to the corresponding shot. The rover, astronaut and outpost remain selectable.
+- **Compatibility** — The browser loads the car when the studio approaches the viewport. A local script carries the mesh and embedded material data. Without WebGL 2 or DecompressionStream the car inspector switches to labeled stills, atlas images and slider-driven breakdowns. Free rotation requires the live 3D view.
+- **Compare** — The swipe and side-by-side views use the same archived renders. Switch backgrounds to see original pixels. The two F-score columns sort either way. Matching cases link to separate motion experiments.
+- **Motion Lab** — Orbit the synchronized models, focus on a single model, step through 101 measured poses or jump to the first sampled crossing. Empty slots denote unavailable outputs.
+- **Library** — The interactive year chart, section, subsection, type, text search and saved list combine. CSV in the toolbar exports the current selection. The download links above it include the full bibliography and complete CSV. Bookmarks stay in local browser storage where available, otherwise in memory for the session.
+
+## Sources and scope
+
+- **Film** — Both films have bilingual notes, selectable chapters and three playback speeds. The supercar has an optional stereo effects track made with Sound and timed to the shots. Enable it in the player. The butterfly is silent. The viewer remembers each film’s position while the page stays open.
+- **Parallax** — The camera follows the two main body panels from the scan to their UV charts and a three-channel paint atlas at 2048 × 1536. A shader contrasts triangle and quad patterns on surfaces with 16,192 quads. The wheel rotations follow the animated car trajectory. Both the tunnel and the sunlit viaduct are geometric scenes. The website loops back to the opening close-up.
+- **Morpho** — The wing surfaces contain 1,800 quads. Their four UV islands map to a 2048 × 1280 atlas. A shader compares tessellations. The wingbeats use keyed pivots.
+- **Artwork** — The explorer and outpost stills are AI-generated. Their markers link to interactive models. Both films use original procedural models, materials, lights and animated cameras.
+- **Reconstruction study** — Four cases and six archived outputs per case. The drawer is an author model. The garlic press and jigsaw use images and reference geometry from Zehan Zheng et al., [Code Any Shape](https://dyfcalid.github.io/code-any-shape/#compare), CAS-Bench, 2026, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Reference geometry was re-rendered under shared lighting. Source links are in the viewer. Changing the scoring alignment updates the scores independently of the stored images.
+- **Motion lab** — The archived experiment supplies 13 programs with 101 poses each. All four models have a scissors result. Only three have a drawer, garlic press and chair result. The viewer leaves missing entries empty. The displayed tests cover specific parts and pose samples.
+- **Reading room** — 319 records for the [site edition](downloads/paper.pdf). The [tables](downloads/tables.pdf), [CSV](downloads/index.csv) and [bibliography](downloads/references.bib) are bundled. The citation dialog identifies the [arXiv preprint](https://arxiv.org/abs/2604.23629). The PDF on this site includes the updated experiments.
+
+
+Three.js and the Inter and Source Serif 4 fonts are bundled with their licenses in `assets/vendor/` and `assets/fonts/`. No analytics are included.

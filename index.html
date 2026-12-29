@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>From Visual Synthesis to Interactive Worlds · 3DGen Survey</title>
+<meta name="description" content="A survey of production-ready 3D asset generation. Explore objects, animatable avatars and interactive scenes through eleven topics, paper figures and hands-on demonstrations.">
+<meta name="theme-color" content="#080e16">
+<link rel="canonical" href="https://zhuofanlou.github.io/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://zhuofanlou.github.io/">
+<meta property="og:site_name" content="3DGen Survey">
+<meta property="og:title" content="From Visual Synthesis to Interactive Worlds">
+<meta property="og:description" content="A survey of production-ready 3D asset generation. Explore objects, animatable avatars and interactive scenes through eleven topics, paper figures and hands-on demonstrations.">
+<meta property="og:image" content="https://zhuofanlou.github.io/assets/parallax.webp">
+<meta property="og:image:alt" content="A silver and orange 3D sports car in the Parallax short film">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="preload" href="assets/parallax.webp" as="image">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="compare.css">
+<link rel="stylesheet" href="motion.css">
+<link rel="stylesheet" href="library.css">
+<script defer src="data.js"></script>
+<script defer src="static-data.js"></script>
+<script defer src="assets/vendor/three.min.js"></script>
+<script defer src="exhibit.js"></script>
+<script defer src="car-view.js"></script>
+<link rel="stylesheet" href="tour.css">
+<script defer src="site.js"></script>
+<script defer src="compare.js"></script>
+<script defer src="motion.js"></script>
+<script defer src="library.js"></script>
+<link rel="stylesheet" href="chapters.css">
+<script defer src="avatar-lab.js"></script>
+<script defer src="face-lab.js"></script>
+<script defer src="scene-lab.js"></script>
+<script defer src="chapters.js"></script>
+</head>
+<body>
+<a class="skip" href="#guide" data-zh="跳到论文导读">Skip to paper guide</a>
+<header id="header">
+ <div class="nav-inner">
+  <a class="identity" href="#home"><img src="assets/mark.svg" alt="" width="32" height="35"><span>3DGen Survey</span></a>
+  <nav id="menu" aria-label="Main">
+   <a href="#home" data-zh="概览" aria-current="location">Overview</a>
+   <a href="#guide" data-zh="导读">Guide</a>
+   <a href="#objects" data-zh="通用物体">Objects</a>
+   <a href="#avatars" data-zh="角色">Avatars</a>
+   <a href="#scenes" data-zh="场景">Scenes</a>
+   <a href="#film" data-zh="短片">Films</a>
+   <a href="#pipeline" data-zh="三维工坊">3D Studio</a>
+   <a href="#compare" data-zh="静态对比">Compare</a>
+   <a href="#motion" data-zh="运动实验">Motion Lab</a>
+   <a href="#library" data-zh="文献库">Library</a>
+  </nav>
+  <div class="nav-actions">
+   <button id="language" type="button"><i data-icon="globe"></i><span data-zh="EN">中文</span></button>
+   <button class="cite-btn" data-dialog="cite"><i data-icon="quote"></i><span data-zh="引用">Cite</span></button>
+   <button id="nav-toggle" aria-controls="menu" aria-expanded="false" aria-label="Menu"><i data-icon="menu"></i></button>
+  </div>
+ </div>
+ <div class="progress"></div>
+</header>
+<main>
+<section id="home" class="morpho" data-film="parallax" aria-label="Overview">
+ <div class="hero-visual">
+ <div class="art">
+   <video id="cover" class="land active" muted playsinline loop preload="auto" poster="assets/parallax.webp" src="assets/parallax.mp4" disablepictureinpicture aria-label="The making of a supercar"></video>
+   <img class="land" alt="An explorer in an orange jacket, with topology visible along her profile" src="assets/character.webp" width="1774" height="887">
+   <img class="land" alt="An outpost built into a mountain range, with a bridge crossing the valley" src="assets/world.webp" width="1774" height="887">
+
+   <div class="pin-layer"></div>
+ </div>
+ <div class="take" aria-hidden="true"><b></b><span id="film-name">Parallax</span><i></i><span id="take-name"></span></div>
+ <button type="button" id="into-studio"><i data-icon="cube"></i><span data-zh="三维拆解">Inspect in 3D</span><i data-icon="ne"></i></button>
+ </div>
+ <div class="hero-inner">
+  <div class="eyebrow overline"><span data-zh="三维资产生成综述">Research survey</span><b></b>2026</div>
+  <h1>From Visual <br>Synthesis to<br><em>Interactive Worlds</em></h1>
+  <p class="subtitle" data-zh="面向生产就绪的三维资产生成">Toward Production-Ready 3D Asset Generation</p>
+  <button class="byline" data-dialog="details" aria-label="Authors and affiliations"></button>
+  <div class="institutes">HKUST <b>·</b> HUST <b>·</b> Sichuan University <b>·</b> Tencent</div>
+  <div class="hero-buttons">
+   <a class="pill black" href="downloads/paper.pdf" target="_blank" rel="noopener"><i data-icon="file"></i><span data-zh="阅读论文">Read paper</span><i data-icon="ne"></i></a>
+   <a class="pill watch" href="#film" id="watch"><i data-icon="play"></i><span data-zh="播放短片">Watch film</span><span class="duration">0:34</span></a>
+  </div>
+ <div class="switcher" role="group" aria-label="Cover selection">
+
+  <div class="slide-title" aria-live="polite"><span id="slide-name"></span><span class="counter"><span id="slide-count">01</span> / 04</span></div>
+  <div class="switch-controls">
+   <button class="arw" id="prev" aria-label="Previous"><i data-icon="left"></i></button>
+   <button class="thumb" data-asset="0" aria-pressed="true" aria-label="Supercar"><img alt="" src="assets/parallax.webp"><span></span></button>
+   <button class="thumb" data-asset="0" aria-pressed="false" aria-label="Mechanical butterfly"><img alt="" src="assets/morpho.webp"><span></span></button>
+   <button class="thumb" data-asset="1" aria-pressed="false" aria-label="Characters"><img alt="" src="assets/character.webp"><span></span></button>
+   <button class="thumb" data-asset="2" aria-pressed="false" aria-label="Scenes"><img alt="" src="assets/world.webp"><span></span></button>
+   <button class="arw" id="next" aria-label="Next"><i data-icon="right"></i></button>
+  </div>
+ </div>
+
+ </div>
+ <div class="sequence" aria-label="Supercar">
+   <button type="button" class="cover-control arw" aria-label="Pause animation" id="cover-control"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" pathLength="100"/></svg><i data-icon="pause"></i></button>
+   <div class="timeline">
+    <div class="seek-zone">
+     <div class="seek-reel"><i></i><span class="needle"></span></div>
+     <div class="seek-pop" aria-hidden="true"><div></div><span></span></div>
+     <input type="range" id="seek" min="0" max="34" step="0.04" value="0" aria-label="Scrub the opening film">
+    </div>
+    <div class="cuts" role="group" aria-label="Jump to a stage"></div>
+   </div>
+   <output class="now" for="seek" aria-live="off">00:00</output>
+   <button class="arw expand-cover" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></button>
+ </div>
+ <div class="hero-foot">
+  <a class="gateway" href="#objects"><img alt="" src="assets/edition/parallax5.webp"><small>§04</small><strong data-zh="通用物体与道具">General objects &amp; props</strong><b data-zh="通用物体">Objects</b><i data-icon="ne"></i></a>
+  <a class="gateway" href="#avatars"><img alt="" src="assets/character.webp"><small>§05</small><strong data-zh="角色与化身">Characters &amp; avatars</strong><b data-zh="角色">Avatars</b><i data-icon="ne"></i></a>
+  <a class="gateway" href="#scenes"><img alt="" src="assets/world.webp"><small>§06</small><strong data-zh="场景与环境">Scenes &amp; environments</strong><b data-zh="场景">Scenes</b><i data-icon="ne"></i></a>
+ </div>
+</section>
+<section id="guide" class="band">
+ <div class="wrap">
+  <div class="guide-header"><div class="overline" data-zh="导读　/　论文九章">Paper guide　/　Nine chapters</div><div class="guide-tools"><a class="ref-link" href="#library"><span>All papers</span><i data-icon="arrow"></i></a><button class="ref-link" data-dialog="details"><i data-icon="book"></i><span data-zh="摘要与作者">Abstract &amp; authors</span></button><button class="ref-link" data-figure="1"><span data-zh="图 1 · 综述框架">Fig. 1 · Survey map</span><i data-icon="ne"></i></button></div></div>
+  <div class="guide-deck">
+   <div class="folio-index" role="group" aria-label="Survey chapters"></div>
+   <div class="folio-text" aria-live="polite" aria-atomic="true"></div>
+   <div class="folio">
+    <a class="paper-stack" target="_blank" rel="noopener">
+     <img alt="" loading="lazy" class="sheet-back" src="assets/edition/page-3.webp">
+     <img alt="" loading="lazy" class="sheet" src="assets/edition/page-1.webp">
+     <span><i data-icon="ne"></i></span>
+    </a>
+    <div class="turn-pages"><button type="button" class="ico" id="prior-page"><i data-icon="left"></i></button><span></span><button type="button" class="ico" id="next-page"><i data-icon="right"></i></button></div>
+   </div>
+  </div>
+ </div>
+</section>
+<section class="band branch" id="objects" aria-labelledby="objects-title"></section>
+<section class="band branch" id="avatars" aria-labelledby="avatars-title"></section>
+<section class="band branch" id="scenes" aria-labelledby="scenes-title"></section>
+<section id="film" class="band dark">
+ <div class="wrap">
+  <div class="film-selector">
+   <div class="overline" data-zh="原创三维短片">Original 3D films</div>
+   <div class="film-choices" role="group" aria-label="Select a film">
+    <button class="film-pick" data-film="parallax" aria-pressed="true"><img alt="" src="assets/parallax.webp"><span>Supercar</span><small>0:34</small></button>
+    <button class="film-pick" data-film="morpho" aria-pressed="false"><img alt="" src="assets/morpho.webp"><span>Mechanical butterfly</span><small>0:31</small></button>
+   </div>
+  </div>
+  <div class="section-intro">
+   <h2>Through the <em>light gate</em></h2>
+   <p>Follow a titanium body shell through the paint shop and onto an elevated highway at sunrise.</p>
+  </div>
+  <div class="film-player"><div class="screen">
+   <video id="movie" preload="metadata" controls playsinline muted poster="assets/parallax.webp" aria-label="The making of a supercar" src="assets/parallax.mp4" aria-describedby="film-script"></video>
+   <button class="film-start" aria-label="Play"><i data-icon="play"></i></button>
+  </div>
+  <div class="chapters"></div></div>
+  <div class="shot-readout"><span class="shot-index"></span><p class="shot-text"></p><button id="fx" type="button" aria-pressed="false"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 9v6h4l6 5V4L7 9Z"/><path class="muted" d="m17 10 5 5m0-5-5 5"/><path class="sound" d="M16.5 8.5a5 5 0 0 1 0 7M19 5.5a9.5 9.5 0 0 1 0 13"/></svg><span>Sound</span></button><button type="button" id="slow" aria-pressed="false">1×</button></div>
+  <div class="cross-links">
+   <button class="match-3d" type="button"><i data-icon="cube"></i><span></span><i data-icon="arrow"></i></button>
+   <a id="related-page" target="_blank" rel="noopener"><i data-icon="file"></i><span></span><i data-icon="ne"></i></a>
+   <button type="button" class="cinema-refs"><i data-icon="book"></i><span></span></button>
+  </div>
+  <div class="below">
+   <p class="credit">An original Blender film.</p>
+   <details id="film-script"><summary data-zh="分镜说明">Scene notes</summary><ol></ol></details>
+  </div>
+ </div>
+</section>
+<section id="pipeline" class="band">
+ <div class="wrap">
+  <div class="overline" data-zh="三维工坊">Interactive 3D studio</div>
+  <div class="section-intro">
+   <h2 data-zh="拆开一件三维资产">Inside <em>the asset</em></h2>
+   <p data-zh="拖动超跑，换个角度看车身。展开曲面、切换材质通道，或把轮组从车轴上拆开。">Orbit the car from the film. Unwrap the body panels, isolate a material map or slide the wheels off their axles.</p>
+  </div>
+  <div class="studio">
+   <div class="view">
+    <div class="asset-tabs"></div>
+    <div id="vehicle" tabindex="0" aria-label="Interactive supercar"></div>
+    <div id="exhibit" hidden></div>
+    <div class="studio-mode" aria-hidden="true"></div>
+    <div class="view-presets"></div>
+    <div class="canvas-actions">
+     <span><i data-icon="orbit"></i><span data-zh="拖动旋转">Drag to rotate</span></span>
+     <button id="still" class="ico" aria-label="Pause"><i data-icon="pause"></i></button>
+     <button id="reset" class="ico" aria-label="Reset view"><i data-icon="reset"></i></button>
+    </div>
+   </div>
+   <div class="studio-panel"><div class="stages"></div><div class="studio-related"></div></div>
+  </div>
+  <p class="credit" data-zh="工坊提供四个原创教学模型。下方的重建与运动实验使用论文留存的模型输出和测量数据。">The studio uses four original teaching models. The studies below use archived reconstructions and measurements from the survey.</p>
+ </div>
+</section>
+<section class="band muted" id="compare">
+ <div class="wrap">
+  <div class="overline" data-zh="§7.1　/　重建实验">§7.1　/　Reconstruction study</div>
+  <div class="section-intro">
+   <h2 data-zh="一张图，六种重建">One image,<br><em>six reconstructions</em></h2>
+   <p data-zh="同一张图输入六个模型，哪些细节会被保留？拖动分割线对照轮廓，再换一个视角检查被遮挡的部件。">Which details survive reconstruction from a single image? Drag the divider to compare silhouettes, then inspect hidden parts from a second view where available.</p>
+  </div>
+  <div id="compare-ui"></div>
+ </div>
+</section>
+<section id="motion" class="band">
+ <div class="wrap">
+  <div class="overline" data-zh="§7.2　/　运动实验">§7.2　/　Motion lab</div>
+  <div class="section-intro">
+   <h2 data-zh="模型动起来之后">When parts <em>move</em></h2>
+   <p data-zh="拖动时间轴，检查部件在运动中何时发生穿插。以剪刀为例，四个重建模型中有两个出现了指环穿插。">Scrub through the sampled poses to find where parts intersect. In the scissors study, the finger loops overlap in two of the four reconstructions.</p>
+  </div>
+  <div id="motion-lab"></div>
+ </div>
+</section>
+<section id="library" class="band">
+ <div class="wrap">
+  <div class="overline" data-zh="参考文献">Reading room</div>
+  <div class="section-intro">
+   <h2 data-zh="文献库">Research <em>library</em></h2>
+   <div class="resources">
+    <a href="downloads/references.bib" download><i data-icon="download"></i>BibTeX</a><a href="downloads/index.csv" download><i data-icon="download"></i>CSV</a><a href="downloads/tables.pdf" target="_blank" rel="noopener"><i data-icon="file"></i><span data-zh="综述表格">Tables</span></a>
+   </div>
+  </div>
+  <div id="library-ui"></div>
+ </div>
+</section>
+</main>
+<footer class="dark">
+ <div class="wrap">
+  <a class="identity" href="#home"><img src="assets/mark.svg" alt="" width="32" height="35">3DGen Survey</a>
+  <button data-dialog="details" data-zh="论文与作者">Paper &amp; authors</button>
+  <a href="https://arxiv.org/abs/2604.23629" target="_blank" rel="noopener">arXiv <i data-icon="ne"></i></a>
+  <button data-dialog="cite" data-zh="引用论文">Cite paper</button>
+  <a class="outline-round" href="#home" aria-label="Back to top"><i data-icon="up"></i></a>
+ </div>
+</footer>
+<dialog id="modal" aria-labelledby="modal-title">
+ <button class="ico close" aria-label="Close" autofocus><i data-icon="close"></i></button>
+ <div class="dialog-content"></div>
+</dialog>
+<dialog id="originalFigure" aria-labelledby="figTitle"><div><h3 id="figTitle"></h3><button type="button" data-dismiss><i data-icon="close"></i></button></div><div class="fig-scroll"><img alt=""></div><div><button class="ref-link" data-zoom></button><a class="ref-link" target="_blank" rel="noopener"></a></div></dialog>
+</body>
+</html>
