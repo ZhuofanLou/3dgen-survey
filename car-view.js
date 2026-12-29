@@ -23,7 +23,13 @@ function load(name){
 async function decode(T){
  await Promise.all([load('vehicle.js'),load('surfaces.js')]);
  const [meta,payload]=g.coachwork;
- const bytes=Uint8Array.from(atob(payload),c=>c.charCodeAt(0));
+ let bytes;
+ if(Uint8Array.fromBase64)bytes=Uint8Array.fromBase64(payload);
+ else{
+  const raw=atob(payload);
+  bytes=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i)
+ }
  const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
  const [data,...maps]=await Promise.all([new Response(stream).arrayBuffer(),...g.coachcoat.map(u=>new T.TextureLoader().loadAsync(u))]);
  const blocks=[];let at=0;

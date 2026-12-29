@@ -30,7 +30,7 @@ Figures 1 and 4 are reproduced from the bundled manuscript. The original author 
 
 ## Interactive edition
 
-- **Opening and film** — Scrub the cover, preview a frame or jump to a stage. Select Inspect in 3D during a supercar shot to inspect the corresponding model state. The two original MP4s are unchanged. Only the driving film has sound. Playback starts muted.
+- **Opening and film** — Scrub the cover, preview a frame or jump to a stage. Select Inspect in 3D during a supercar shot to inspect the corresponding model state. The cover, inline excerpts and film player share a compact 24 fps video. Small screens and slower connections get an 800 × 400 stream, and other screens get 1280 × 640. The HD button switches to the original MP4 at the same playback position. Only the driving film has sound. Playback starts muted.
 - **Guide** — Choose one of the nine chapters. Each paper thumbnail opens its first page in the local PDF. Citation counts refer to records used by that chapter. The same work can be cited in several chapters.
 - **3D Studio** — The car uses geometry and material channels exported from the two Blender scenes. The wire pattern is a sparse visual guide to the shell topology. Drag to orbit, use Alt + wheel to zoom or choose a preset. Unfold the two UV islands, select the paint, base color, roughness or normal view and separate the wheel assemblies. See in film returns to the corresponding shot. The rover, astronaut and outpost remain selectable.
 - **Compatibility** — The browser loads the car when the studio approaches the viewport. A local script carries the mesh and embedded material data. Without WebGL 2 or DecompressionStream the car inspector switches to labeled stills, atlas images and slider-driven breakdowns. Free rotation requires the live 3D view.
@@ -50,3 +50,7 @@ Figures 1 and 4 are reproduced from the bundled manuscript. The original author 
 
 
 Three.js and the Inter and Source Serif 4 fonts are bundled with their licenses in `assets/vendor/` and `assets/fonts/`. No analytics are included.
+
+## Maintaining the static site
+
+Edit the individual JS and CSS source files, then run `node build.cjs` in this directory. It assembles the two versioned bundles in their original dependency order. Commit the refreshed `survey.js`, `survey.css` and `index.html` with source changes. No dependency installation is required. The standalone Three.js file stays separate and loads as the reader approaches the 3D Studio.

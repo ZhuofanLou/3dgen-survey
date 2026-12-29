@@ -52,9 +52,9 @@
           '<div class="cmp-pick cmp-target"><select class="cmp-select"></select>'+icon('arrow')+'</div>'+
         '</div>'+
         '<div class="cmp-stage">'+
-          '<img class="cmp-img cmp-b" draggable="false" decoding="async" alt="">'+
-          '<img class="cmp-img cmp-a" draggable="false" decoding="async" alt="">'+
-          '<img class="cmp-img cmp-input" draggable="false" decoding="async" alt="" hidden>'+
+          '<img loading="lazy" class="cmp-img cmp-b" draggable="false" decoding="async" alt="">'+
+          '<img loading="lazy" class="cmp-img cmp-a" draggable="false" decoding="async" alt="">'+
+          '<img loading="lazy" class="cmp-img cmp-input" draggable="false" decoding="async" alt="" hidden>'+
           '<div class="cmp-rule" aria-hidden="true"><span>'+icon('handle')+'</span></div>'+
           '<input class="cmp-split" type="range" min="0" max="100" step="0.1" value="50">'+
         '</div>'+

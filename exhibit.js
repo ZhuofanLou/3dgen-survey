@@ -4,7 +4,7 @@
 'use strict';
 g.buildRover = function(){return create(null)};
 g.createExhibit = create;
-function create(container) {
+function create(container,initAsset=0,initStage=2) {
  const T=g.THREE, PI=Math.PI, TAU=PI*2, {cos,sin,abs,max,min}=Math;
  const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z), Y=V(0,1,0);
  const holder=document.createElement('canvas');
@@ -852,7 +852,7 @@ function create(container) {
  if(ro)ro.observe(container);
  g.addEventListener('resize',resize);
  document.addEventListener('visibilitychange',invalidate);
- resize();set(0,2);
+ resize();set(initAsset,initStage);
  return {set,reset,pause}
 }
 })(window);

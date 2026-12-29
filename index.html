@@ -17,26 +17,11 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
-<link rel="preload" href="assets/parallax.webp" as="image">
-<link rel="stylesheet" href="site.css">
-<link rel="stylesheet" href="compare.css">
-<link rel="stylesheet" href="motion.css">
-<link rel="stylesheet" href="library.css">
-<script defer src="data.js"></script>
-<script defer src="static-data.js"></script>
-<script defer src="assets/vendor/three.min.js"></script>
-<script defer src="exhibit.js"></script>
-<script defer src="car-view.js"></script>
-<link rel="stylesheet" href="tour.css">
-<script defer src="site.js"></script>
-<script defer src="compare.js"></script>
-<script defer src="motion.js"></script>
-<script defer src="library.js"></script>
-<link rel="stylesheet" href="chapters.css">
-<script defer src="avatar-lab.js"></script>
-<script defer src="face-lab.js"></script>
-<script defer src="scene-lab.js"></script>
-<script defer src="chapters.js"></script>
+<link rel="stylesheet" href="survey.css?v=490cf988da99">
+<link rel="preload" href="assets/preview/parallax-poster.webp" as="image" fetchpriority="high">
+<link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/serif.woff2" as="font" type="font/woff2" crossorigin>
+<script defer src="survey.js?v=130e9bc898b1"></script>
 </head>
 <body>
 <a class="skip" href="#guide" data-zh="跳到论文导读">Skip to paper guide</a>
@@ -67,9 +52,22 @@
 <section id="home" class="morpho" data-film="parallax" aria-label="Overview">
  <div class="hero-visual">
  <div class="art">
-   <video id="cover" class="land active" muted playsinline loop preload="auto" poster="assets/parallax.webp" src="assets/parallax.mp4" disablepictureinpicture aria-label="The making of a supercar"></video>
-   <img class="land" alt="An explorer in an orange jacket, with topology visible along her profile" src="assets/character.webp" width="1774" height="887">
-   <img class="land" alt="An outpost built into a mountain range, with a bridge crossing the valley" src="assets/world.webp" width="1774" height="887">
+   <video id="cover" class="land active" muted playsinline loop preload="none" poster="assets/preview/parallax-poster.webp" disablepictureinpicture aria-label="The making of a supercar"></video>
+   <script>
+   (() => {
+     const net=navigator.connection, screenSmall=matchMedia('(max-width: 760px)').matches;
+     const slow=net?.saveData || /2g|3g/.test(net?.effectiveType) || (net?.downlink>0 && net.downlink<3);
+     window.previewFilm=id=>'assets/preview/'+id+(screenSmall||slow?'-small.mp4':'-cover.mp4');
+     const cover=document.getElementById('cover');
+     cover.src=window.previewFilm('parallax');
+     if((!location.hash||location.hash==='#home') && !matchMedia('(prefers-reduced-motion: reduce)').matches && !document.hidden && !net?.saveData) {
+       cover.muted=true;
+       cover.autoplay=true;
+     }
+   })();
+   </script>
+   <img class="land" alt="An explorer in an orange jacket, with topology visible along her profile" decoding="async" data-full="assets/character.webp" width="1774" height="887">
+   <img class="land" alt="An outpost built into a mountain range, with a bridge crossing the valley" decoding="async" data-full="assets/world.webp" width="1774" height="887">
 
    <div class="pin-layer"></div>
  </div>
@@ -91,10 +89,10 @@
   <div class="slide-title" aria-live="polite"><span id="slide-name"></span><span class="counter"><span id="slide-count">01</span> / 04</span></div>
   <div class="switch-controls">
    <button class="arw" id="prev" aria-label="Previous"><i data-icon="left"></i></button>
-   <button class="thumb" data-asset="0" aria-pressed="true" aria-label="Supercar"><img alt="" src="assets/parallax.webp"><span></span></button>
-   <button class="thumb" data-asset="0" aria-pressed="false" aria-label="Mechanical butterfly"><img alt="" src="assets/morpho.webp"><span></span></button>
-   <button class="thumb" data-asset="1" aria-pressed="false" aria-label="Characters"><img alt="" src="assets/character.webp"><span></span></button>
-   <button class="thumb" data-asset="2" aria-pressed="false" aria-label="Scenes"><img alt="" src="assets/world.webp"><span></span></button>
+   <button class="thumb" data-asset="0" aria-pressed="true" aria-label="Supercar"><img alt="" decoding="async" src="assets/preview/parallax.webp"><span></span></button>
+   <button class="thumb" data-asset="0" aria-pressed="false" aria-label="Mechanical butterfly"><img alt="" decoding="async" src="assets/preview/morpho.webp"><span></span></button>
+   <button class="thumb" data-asset="1" aria-pressed="false" aria-label="Characters"><img alt="" decoding="async" src="assets/preview/character.webp"><span></span></button>
+   <button class="thumb" data-asset="2" aria-pressed="false" aria-label="Scenes"><img alt="" decoding="async" src="assets/preview/world.webp"><span></span></button>
    <button class="arw" id="next" aria-label="Next"><i data-icon="right"></i></button>
   </div>
  </div>
@@ -115,8 +113,8 @@
  </div>
  <div class="hero-foot">
   <a class="gateway" href="#objects"><img alt="" src="assets/edition/parallax5.webp"><small>§04</small><strong data-zh="通用物体与道具">General objects &amp; props</strong><b data-zh="通用物体">Objects</b><i data-icon="ne"></i></a>
-  <a class="gateway" href="#avatars"><img alt="" src="assets/character.webp"><small>§05</small><strong data-zh="角色与化身">Characters &amp; avatars</strong><b data-zh="角色">Avatars</b><i data-icon="ne"></i></a>
-  <a class="gateway" href="#scenes"><img alt="" src="assets/world.webp"><small>§06</small><strong data-zh="场景与环境">Scenes &amp; environments</strong><b data-zh="场景">Scenes</b><i data-icon="ne"></i></a>
+  <a class="gateway" href="#avatars"><img alt="" decoding="async" src="assets/preview/character.webp"><small>§05</small><strong data-zh="角色与化身">Characters &amp; avatars</strong><b data-zh="角色">Avatars</b><i data-icon="ne"></i></a>
+  <a class="gateway" href="#scenes"><img alt="" decoding="async" src="assets/preview/world.webp"><small>§06</small><strong data-zh="场景与环境">Scenes &amp; environments</strong><b data-zh="场景">Scenes</b><i data-icon="ne"></i></a>
  </div>
 </section>
 <section id="guide" class="band">
@@ -144,8 +142,8 @@
   <div class="film-selector">
    <div class="overline" data-zh="原创三维短片">Original 3D films</div>
    <div class="film-choices" role="group" aria-label="Select a film">
-    <button class="film-pick" data-film="parallax" aria-pressed="true"><img alt="" src="assets/parallax.webp"><span>Supercar</span><small>0:34</small></button>
-    <button class="film-pick" data-film="morpho" aria-pressed="false"><img alt="" src="assets/morpho.webp"><span>Mechanical butterfly</span><small>0:31</small></button>
+    <button class="film-pick" data-film="parallax" aria-pressed="true"><img alt="" decoding="async" src="assets/preview/parallax.webp"><span>Supercar</span><small>0:34</small></button>
+    <button class="film-pick" data-film="morpho" aria-pressed="false"><img alt="" decoding="async" src="assets/preview/morpho.webp"><span>Mechanical butterfly</span><small>0:31</small></button>
    </div>
   </div>
   <div class="section-intro">
@@ -153,11 +151,11 @@
    <p>Follow a titanium body shell through the paint shop and onto an elevated highway at sunrise.</p>
   </div>
   <div class="film-player"><div class="screen">
-   <video id="movie" preload="metadata" controls playsinline muted poster="assets/parallax.webp" aria-label="The making of a supercar" src="assets/parallax.mp4" aria-describedby="film-script"></video>
+   <video id="movie" preload="none" controls playsinline muted poster="assets/preview/parallax-poster.webp" aria-label="The making of a supercar" aria-describedby="film-script"></video>
    <button class="film-start" aria-label="Play"><i data-icon="play"></i></button>
   </div>
   <div class="chapters"></div></div>
-  <div class="shot-readout"><span class="shot-index"></span><p class="shot-text"></p><button id="fx" type="button" aria-pressed="false"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 9v6h4l6 5V4L7 9Z"/><path class="muted" d="m17 10 5 5m0-5-5 5"/><path class="sound" d="M16.5 8.5a5 5 0 0 1 0 7M19 5.5a9.5 9.5 0 0 1 0 13"/></svg><span>Sound</span></button><button type="button" id="slow" aria-pressed="false">1×</button></div>
+  <div class="shot-readout"><span class="shot-index"></span><p class="shot-text"></p><button id="fx" type="button" aria-pressed="false"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 9v6h4l6 5V4L7 9Z"/><path class="muted" d="m17 10 5 5m0-5-5 5"/><path class="sound" d="M16.5 8.5a5 5 0 0 1 0 7M19 5.5a9.5 9.5 0 0 1 0 13"/></svg><span>Sound</span></button><button type="button" id="quality" aria-pressed="false">HD</button><button type="button" id="slow" aria-pressed="false">1×</button></div>
   <div class="cross-links">
    <button class="match-3d" type="button"><i data-icon="cube"></i><span></span><i data-icon="arrow"></i></button>
    <a id="related-page" target="_blank" rel="noopener"><i data-icon="file"></i><span></span><i data-icon="ne"></i></a>

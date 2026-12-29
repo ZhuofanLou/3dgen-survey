@@ -142,12 +142,15 @@ function gallery(container,s){
 function scrub(parent,s){
  const t=text,i=s.i,mesh=i===1,lo=mesh?4.46:9,hi=mesh?8.92:15.92;
  const stops=mesh?[[4.46,t('Surface','曲面')],[5.96,t('Triangles','三角网')],[7.62,t('Quads','四边网')]]:[[9.85,t('Unwrap','展开')],[11.52,t('UV islands','UV 岛')],[12.6,t('PBR maps','材质通道')],[15.82,t('Paint','涂装')]];
- parent.innerHTML='<div class="chapter-shot"><video muted playsinline preload="metadata" disablepictureinpicture aria-label="'+t('Supercar film excerpt','超跑影片片段')+'" poster="assets/edition/parallax'+i+'.webp" src="assets/parallax.mp4"></video><div class="shot-marks">'+stops.map(([,tag])=>'<button>'+tag+'</button>').join('')+'</div><input aria-label="'+t('Scrub film detail','逐帧查看本段镜头')+'" type="range" step="0.01" min="'+lo+'" max="'+hi+'"></div>';
+ parent.innerHTML='<div class="chapter-shot"><video muted playsinline preload="metadata" disablepictureinpicture aria-label="'+t('Supercar film excerpt','超跑影片片段')+'" poster="assets/edition/parallax'+i+'.webp" src="'+window.previewFilm('parallax')+'"></video><div class="shot-marks">'+stops.map(([,tag])=>'<button>'+tag+'</button>').join('')+'</div><input aria-label="'+t('Scrub film detail','逐帧查看本段镜头')+'" type="range" step="0.01" min="'+lo+'" max="'+hi+'"></div>';
  const v=$('video',parent),input=$('input',parent),buttons=[...parent.querySelectorAll('button')];
- let pending=false,blocked=false;
+ let pending=false,blocked=false,marked=-1;
  function reflect(time){
   s.saved[i]=time;input.value=time;
-  buttons.forEach((b,k)=>b.setAttribute('aria-pressed',String(stops.every(([x])=>Math.abs(x-time)>=Math.abs(stops[k][0]-time)))));
+  const nearest=stops.reduce((best,[x],k)=>Math.abs(x-time)<Math.abs(stops[best][0]-time)?k:best,0);
+  if(marked!==nearest){
+   marked=nearest;buttons.forEach((b,k)=>b.setAttribute('aria-pressed',String(k===nearest)))
+  }
  }
  function seek(time){
   reflect(time);
@@ -283,7 +286,11 @@ function create(s){
 }
 function paint(ch,g){
  const s=book[g],{root}=s,num=g+4,t=text;s.ch=ch;
- if(!s.rail)create(s);
+ if(!s.rail){
+  create(s);
+  illustrations.observe(s.wrap);
+  s.rail.addEventListener('focusin',()=>mount(s))
+ }
  const header=$('.branch-header',root);
  $('.overline',header).textContent='§0'+num+'　/　'+t('Pages '+ch.pages,'第 '+ch.pages+' 页')+' ↗';
  $('h2',header).innerHTML=ch.title;$('p',header).textContent=ch.lead;
@@ -310,8 +317,20 @@ function select(s,k,force=false){
   s.articles[j].classList.toggle('active',k===j);
  });
  s.demo?.pause?.();
- focusDemo(s)
+ if(s.mounted)focusDemo(s)
 }
+// Keep the text and sticky geometry in the document. Defer the illustration.
+function mount(s){
+ if(s.mounted)return;
+ s.mounted=true;focusDemo(s)
+}
+const illustrations=new IntersectionObserver(entries=>{
+ for(const entry of entries){
+  const s=book.find(item=>item.wrap===entry.target);
+  clearTimeout(s.mountTimer);
+  if(entry.isIntersecting&&!s.mounted)s.mountTimer=setTimeout(()=>mount(s),95)
+ }
+},{rootMargin:'560px 0px'});
 
 // Wide views hold the illustration and description side by side. On phones the
 // descriptions stay in normal reading order and pass under the pinned model.
@@ -377,7 +396,7 @@ function jump(s,k){
  }else if(s.mode==='read'){
   offset=s.articles[k].getBoundingClientRect().top-s.below;
  }
- select(s,k);
+ select(s,k);mount(s);
  if(offset!==undefined&&Math.abs(offset)>2){
   window.scrollTo({top:scrollY+offset,behavior:'instant'});
   prevY=scrollY
@@ -400,6 +419,7 @@ function syncPosition(s,delta){
   k=Math.max(0,s.articles.findLastIndex(a=>a.getBoundingClientRect().top<=at))
  }
  if(k!==s.i)select(s,k);
+ if(!s.mounted)mount(s);
  const rect=s.viewport.getBoundingClientRect();
  const visibleHeight=Math.min(innerHeight,rect.bottom)-Math.max(s.top,rect.top);
  const on=visibleHeight>Math.min(95,rect.height*.23);
@@ -442,7 +462,7 @@ function tick(now){
  }
  let next=Infinity;
  for(const s of book){
-  if(!s.visible||!auto(s))continue;
+  if(!s.visible||!s.demo||!auto(s))continue;
   // Outside a gesture keep one demonstration active, then let the page go idle.
   const frame=s.g?(now<scrollUntil?56:40):s.i===0?85:55;
   const age=now-s.last;

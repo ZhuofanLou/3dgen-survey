@@ -196,7 +196,7 @@
     redraw();
   }
   function redraw() {
-    if (!drawing && active) drawing=requestAnimationFrame(draw);
+    if (!drawing && active && visible && !document.hidden) drawing=requestAnimationFrame(draw);
   }
   function cameraHome(){
     yaw=objects[key][2]; pitch=objects[key][3]; zoom=1;
@@ -409,7 +409,7 @@
   }
   function draw(){
     drawing=0;
-    if(!active)return;
+    if(!active||!visible||document.hidden)return;
     for(const p of panels){
       const a=p.asset;
       if(!a || !p.renderer || p.host.hidden)continue;
@@ -514,13 +514,17 @@
     try{
       const data=await requestAsset(id);
       if(latest!==ticket)return;
-      active=data;
       scale=Math.max(...Object.values(data).map(a=>Math.hypot(...a.size)));
       for(const p of panels){
         p.asset=data[p.role]||null;
-        if(p.asset)initRenderer(p);
+        if(p.asset){
+          // Yield a frame between panel uploads.
+          if(p!==panels[0])await new Promise(resolve=>requestAnimationFrame(resolve));
+          if(latest!==ticket)return;
+          initRenderer(p)
+        }
       }
-      phase='ready';
+      active=data;phase='ready';
     }catch(err){
       cache.delete(id);
       if(latest!==ticket)return;
@@ -544,16 +548,18 @@
     zh=String(lang||document.documentElement.lang).toLowerCase().startsWith('zh');
     localize();
   });
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();else redraw()});
   window.addEventListener('resize',redraw);
   if('ResizeObserver' in window)new ResizeObserver(redraw).observe(grid);
   localize();
   if('IntersectionObserver' in window){
-    new IntersectionObserver(([entry])=>{
-      if(entry.isIntersecting){
-        if(!visible){visible=true; if(!ticket)choose(key);}
-        else redraw();
-      }else pause();
-    },{rootMargin:'240px 0px'}).observe(root);
-  }else choose(key);
+    let initTimer;
+    new IntersectionObserver(entries=>{
+      clearTimeout(initTimer);
+      visible=entries.at(-1).isIntersecting;
+      if(!visible){pause();return}
+      if(!ticket)initTimer=setTimeout(()=>{if(visible&&!ticket)choose(key)},150);
+      else redraw()
+    },{rootMargin:'280px 0px'}).observe(root);
+  }else{visible=true;choose(key)}
 })();
