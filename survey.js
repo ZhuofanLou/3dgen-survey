@@ -9223,6 +9223,8 @@ function updateFilm(){
 }
 function swapFilm(i,fromPlayer){
  if(i===selected)return;
+ window.firstShot?.dispose();
+ cover.loop=true;
  stamp[selected]={cover:cover.currentTime||0,movie:movie.currentTime||0};
  const wasPlaying=!movie.paused;
  movie.pause();cover.pause();selected=i;sampleTime=-1;
@@ -9244,8 +9246,8 @@ function swapFilm(i,fromPlayer){
 
 const home=$('#home'), cuts=$('.cuts'), seq=$('.sequence'), expand=$('.expand-cover');
 let background=false,coverPaint=-1;
-cover.autoplay=false;
-let allowCover=motionOK&&!navigator.connection?.saveData,coverInView=!location.hash||location.hash==='#home',coverFrame=0,lastCut=-1,steps=[];
+window.coverBound=true;
+let allowCover=motionOK&&!navigator.connection?.saveData&&!window.coverPausedEarly,coverInView=!location.hash||location.hash==='#home',coverFrame=0,lastCut=-1,steps=[];
 const pinList=[[],[[.714,.631,2],[.846,.261,1]],[[.749,.27,1],[.792,.679,3]]];
 // Direct manipulation of the hero film with a pre-rendered preview every half second.
 const seek=$('#seek'),zone=$('.seek-zone'),pop=$('.seek-pop'),now=$('.now');
@@ -9298,7 +9300,7 @@ seek.addEventListener('pointermove',e=>{
 });
 seek.oninput=()=>{
  let t=Math.min(Number(seek.value),times.at(-1)-1/24);
- previewAt(t);if(!cover.readyState)cover.preload='auto';cover.currentTime=t;trackFrame()
+ previewAt(t);seekCover(t);trackFrame()
 };
 const filmSource=[
  [['4.1',8],['4.2',10],['4.3',11],['4.3',11],['7.2',20],['6.2',18],['6.3',18]],
@@ -9320,12 +9322,21 @@ function openStudioFor(i){
 $('#into-studio').onclick=()=>{if(current) location.hash=current===1?'avatars':'scenes';else openStudioFor(chapterAt(cover.currentTime))};
 $('.match-3d').onclick=()=>inspect(3,[0,1,1,2,3,2,2][chapterAt(movie.currentTime)],chapterAt(movie.currentTime)===2);
 
+function seekCover(t){
+ // A jump ahead of the streamed data should use native byte-range seeking.
+ if(window.firstShot){
+  const b=cover.buffered;
+  if(!b.length||t>b.end(b.length-1)-.05){window.firstShot.exit(t,!cover.paused);return}
+ }
+ if(!cover.readyState)cover.preload='auto';
+ cover.currentTime=t
+}
 function makeCuts(){
  cuts.innerHTML=labels.map((r,i)=>'<button class="cut" data-ch="'+i+'"><span class="cut-line"></span><span class="cut-name"><b>0'+(i+1)+'</b>'+say(r)+'</span></button>').join('');
  steps=all('.cut');
  steps.forEach((b,i)=>{
   buttonLabel(b,say(labels[i])+' · 0:'+String(times[i]).padStart(2,'0')+' · '+say(notes[i]));
-  b.onclick=()=>{if(current!==0)slide(selected);cover.currentTime=times[i]+.01;allowCover=true;movie.pause();syncCover()}
+  b.onclick=()=>{if(current!==0)slide(selected);seekCover(times[i]+.01);allowCover=true;movie.pause();syncCover()}
  });
  lastCut=-1;
  buttonLabel(expand,tr('Play in full screen','全屏观看'));
@@ -9392,7 +9403,7 @@ cover.addEventListener('click',()=>{
 cover.addEventListener('playing',()=>{reflectCover();trackFrame()});
 cover.addEventListener('pause',()=>{reflectCover();trackFrame()});
 cover.addEventListener('loadeddata',trackFrame);cover.addEventListener('seeked',trackFrame);
-cover.addEventListener('error',()=>{coverControl.hidden=true});
+cover.addEventListener('error',()=>{coverControl.hidden=!!cover.error});
 coverControl.addEventListener('click',()=>{allowCover=cover.paused;movie.pause();syncCover()});
 expand.onclick=async()=>{
  if(current!==0)slide(selected);

@@ -53,4 +53,6 @@ Three.js and the Inter and Source Serif 4 fonts are bundled with their licenses 
 
 ## Maintaining the static site
 
-Edit the individual JS and CSS source files, then run `node build.cjs` in this directory. It assembles the two versioned bundles in their original dependency order. Commit the refreshed `survey.js`, `survey.css` and `index.html` with source changes. No dependency installation is required. The standalone Three.js file stays separate and loads as the reader approaches the 3D Studio.
+Edit `index.template.html`, `opening.js` or the individual JS and CSS sources. Run `node build.cjs` in this directory and commit the refreshed `survey.js`, `survey.css` and `index.html`. No dependency installation is required. The standalone Three.js file loads as the reader approaches the 3D Studio.
+
+The generated HTML contains the stylesheet and the first 108 frames of the silent opening in half-second MP4 fragments. MediaSource clients append the remaining 708 frames from `assets/preview/next-small.mp4` or `next-cover.mp4` at 4.5 seconds. Keep both files aligned with the 24 fps master. On local file previews and browsers without MediaSource, the player starts the same opening from memory and switches to the normal preview. A seek outside the buffered range also uses native MP4 playback. The HD player and the original downloadable films are unchanged.
