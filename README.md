@@ -2,9 +2,9 @@
 
 **Toward Production-Ready 3D Asset Generation**
 
-[Interactive site](https://zhuofanlou.github.io/) · [Survey PDF](https://zhuofanlou.github.io/downloads/paper.pdf) · [arXiv](https://arxiv.org/abs/2604.23629) · [Bibliography](https://zhuofanlou.github.io/downloads/references.bib)
+[Interactive site](https://zhuofanlou.github.io/3dgen-survey/) · [Survey PDF](https://zhuofanlou.github.io/3dgen-survey/downloads/paper.pdf) · [arXiv](https://arxiv.org/abs/2604.23629) · [Bibliography](https://zhuofanlou.github.io/3dgen-survey/downloads/references.bib)
 
-Explore [general objects and props](https://zhuofanlou.github.io/#objects), [characters and avatars](https://zhuofanlou.github.io/#avatars) and [scenes and environments](https://zhuofanlou.github.io/#scenes) through 11 interactive topics. See the six-model reconstruction comparison and replay measured motion in the four-model study.
+Explore [general objects and props](https://zhuofanlou.github.io/3dgen-survey/#objects), [characters and avatars](https://zhuofanlou.github.io/3dgen-survey/#avatars) and [scenes and environments](https://zhuofanlou.github.io/3dgen-survey/#scenes) through 11 interactive topics. See the six-model reconstruction comparison and replay measured motion in the four-model study.
 
 The original project page linked in the manuscript is maintained separately. This repository hosts the interactive edition on ZhuofanLou’s GitHub Pages site.
 
