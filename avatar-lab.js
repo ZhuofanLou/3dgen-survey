@@ -28,8 +28,28 @@ g.createAvatarLab=function(host){
  const state=defaults.map(s=>({...s}));
  let mode=0,w=0,h=0,scale=0,viewYaw,request=0,alive=true,drag=null,zh=false;
  const t=(a,b)=>zh?b:a;
+ // The page can consume a queued draw in its own animation frame. Standalone
+ // controls still coalesce pointer events, and hidden views retain only state.
+ let enabled=true,pending=false;
  function invalidate(){
-  if(alive&&w>=5&&h>=5&&!request)request=requestAnimationFrame(()=>{request=0;paint()})
+  if(!alive)return;
+  pending=true;
+  if(enabled&&!request&&!(w<5||h<5))request=requestAnimationFrame(frame)
+ }
+ function frame(){
+  request=0;
+  if(!enabled||!pending||!alive)return;
+  pending=false;paint()
+ }
+ function flushFrame(){
+  if(!request)return;
+  cancelAnimationFrame(request);frame()
+ }
+ function setVisible(on){
+  if(!alive||enabled===on)return;
+  enabled=on;
+  if(!enabled){cancelAnimationFrame(request);request=0}
+  else if(pending)invalidate()
  }
  function sync(valuesOnly=false){
   const labels=mode===2?[[t('Gait cycle','步态周期'),0,100,'%'],[t('Hem flare','裙摆张幅'),0,100,'%']]:mode?[[t('Elbow','肘关节'),0,108,'°'],[t('Forearm weight','前臂权重'),0,100,'%']]:[[t('Shoulder','肩关节'),15,73,'°'],[t('Elbow','肘关节'),0,110,'°']];
@@ -133,6 +153,8 @@ g.createAvatarLab=function(host){
    rings=Array.from({length:rows},(_,j)=>Array.from({length:segments},(_,i)=>project(...point(j,i*2*PI/segments))));
   }
   const count=moving?ids.length:rows;
+  const seamA=Math.round(segments*.17),seamB=Math.round(segments*.33);
+  const center=Math.round(segments*.098),skirt=Math.round(segments*.16);
   const depthStep=mode===2?(fast?10:6):(fast?15:9);
   for(let row=1;row<count;row++){
    const j=moving?ids[row]:row,prior=moving?ids[row-1]:row-1;
@@ -146,7 +168,8 @@ g.createAvatarLab=function(host){
     const len=Math.sqrt(nx*nx+ny*ny+nz*nz)||1;
     const key=clamp((-.54*nx+.67*ny+.45*nz)/len);
     const edge=(1-clamp(nz/len))**2;
-    const spec=clamp((-.35*nx+.49*ny+.8*nz)/len)**18;
+    const half=clamp((-.35*nx+.49*ny+.8*nz)/len);
+    const h2=half*half,h4=h2*h2,h8=h4*h4,spec=h8*h8*h2;
     const f=.145+.39*key+.42*edge+.21*spec;
     let q=weight,light=f;
     // The two views use the same pattern in garment coordinates.
@@ -156,11 +179,11 @@ g.createAvatarLab=function(host){
      const lane=min(i,segments-i);
      if(j===22||j===2||j===11){q=.91;light=.44+f*.83}
      if(j>=13&&j<=18&&s>.34&&s<.66){q=.23;light=f*.53}
-     if(j>=13&&j<=18&&(lane===Math.round(segments*.17)||lane===Math.round(segments*.33)))seam=3;
+     if(j>=13&&j<=18&&(lane===seamA||lane===seamB))seam=3;
      if(j>=9&&j<=11&&s<.055){q=.96;light=f+.38}
-     if(j>=12&&j<=21&&lane===Math.round(segments*.098))seam=1;
+     if(j>=12&&j<=21&&lane===center)seam=1;
      if(j>=12&&j<=21&&lane===0)seam=2;
-     if(j>=2&&j<=8&&lane===Math.round(segments*.16))seam=3;
+     if(j>=2&&j<=8&&lane===skirt)seam=3;
     }
     const depth=(a[2]+b[2]+c[2]+d[2])*.25;
     const hot=j===emphasis||(tailored&&(j===8||j===11||j===21));
@@ -364,7 +387,8 @@ g.createAvatarLab=function(host){
   fixedPart=false;
   const right=arm([19,54,0],shoulder,elbow,.5,true);
   const [S,E,W]=right;
-  const arc=Array.from({length:41},(_,i)=>project(...point(point([19,54,0],shoulder,30),shoulder+i*rad*110/40,26)));
+  const pivot=point([19,54,0],shoulder,30);
+  const arc=Array.from({length:41},(_,i)=>project(...point(pivot,shoulder+i*rad*110/40,26)));
   ctx.setLineDash([3,5]);line(arc,'#ffac786f',1);ctx.setLineDash([]);
   flush();
   const spine=[3,13,24,36,46,54,62,73].map(y=>project(0,y,0));
@@ -378,7 +402,7 @@ g.createAvatarLab=function(host){
   const shift=smooth((.425-W[1]/h)/.18);
   guide(S,[w*.51,h*(.205-.115*shift)],t('Shoulder','肩'),heat,'left');
   guide(E,[min(w*.821,w-62),h*(high ? .78 : .51)],t('Elbow','肘')+'  '+Math.round(b)+'°',heat,'left');
-  const [fingerX,fingerY]=project(...point(point(point([19,54,0],shoulder,30),shoulder+elbow,26),shoulder+elbow,18));
+  const [fingerX,fingerY]=project(...point(point(pivot,shoulder+elbow,26),shoulder+elbow,18));
   const wristTag=.30-.11*smooth((fingerX/w-.73)/.08)*smooth((.405-fingerY/h)/.16);
   guide(W,[w*.821,h*(high ? wristTag : .81)],t('Wrist','腕'),heat,'left');
  }
@@ -415,11 +439,11 @@ g.createAvatarLab=function(host){
   const {a,b}=state[2],phase=2*PI*a/100,flair=b/100;
   const wave=sin(phase),twist=wave*.13,baseYaw=viewYaw;
   const cx=w*.276,cy=h*.908,detailX=w*.72;
-  const pitch=(p,yaw)=>{
-   const [x,y,z]=p;
-   return [x*cos(yaw)+z*sin(yaw),y,z*cos(yaw)-x*sin(yaw)]
+  const turn=(x,y,z)=>{
+   const yaw=twist*smooth(y/42),c=cos(yaw),s=sin(yaw);
+   z+=max(0,y)*.057;
+   return [x*c+z*s,y,z*c-x*s]
   };
-  const turn=(x,y,z)=>pitch([x,y,z+max(0,y)*.057],twist*smooth(y/42));
   // Angular trajectories in the sagittal plane. Foot pitch follows toe-off.
   const gait=side=>{
    const t=phase+(side<0?PI:0),s=sin(t),swing=max(0,cos(t));
@@ -467,21 +491,24 @@ g.createAvatarLab=function(host){
   for(const {side,thigh,shin,foot,upper,lower} of legs){
    const limb=(origin,rings,l,A,B,arm)=>{
     const [x,y,z]=origin;
-    const pose=(d,s,r,a)=>[x+s+side*d*(arm ? .22 : .036),y-l*cos(A)-(d-l)*cos(a)+r*sin(a),z+l*sin(A)+(d-l)*sin(a)+r*cos(a)];
+    const ca=cos(A),sa=sin(A),cb=cos(B),sb=sin(B),py=y-l*ca,pz=z+l*sa;
+    const pose=(d,s,r)=>[x+s+side*d*(arm ? .22 : .036),py-(d-l)*cb+r*sb,pz+(d-l)*sb+r*cb];
     ringed(rings.length,10,(j,t)=>{
      const [d,r]=rings[j],s=-r*sin(t),f=r*cos(t)*(arm&&d>56?.64:1.06);
-     const u=pose(d,s,f,A),v=pose(d,s,f,B),k=smooth((d-l+6)/12);
-     return [u[0],blend(u[1],v[1],k),blend(u[2],v[2],k)]
+     const v=pose(d,s,f),k=smooth((d-l+6)/12);
+     v[1]=blend(py-(d-l)*ca+f*sa,v[1],k);
+     v[2]=blend(pz+(d-l)*sa+f*ca,v[2],k);
+     return v
     });
     if(arm){
      const digits=[6.5,7.9,7.2,5.8];
      for(let i=0;i<4;i++)ringed(4,5,(j,t)=>{
        const r=j===3?.21:.78-j*.07;
-       return pose(64.5+digits[i]*j/3,(i-1.5)*(1.39+.094*j)-r*sin(t),r*cos(t)+.088*j*j,B)
+       return pose(64.5+digits[i]*j/3,(i-1.5)*(1.39+.094*j)-r*sin(t),r*cos(t)+.088*j*j)
      },()=>0,false);
-     ringed(4,5,(j,t)=>pose(59+1.96*j,side*(2.34+.78*j)-sin(t),cos(t)+.52*j,B),()=>0,false);
+     ringed(4,5,(j,t)=>pose(59+1.96*j,side*(2.34+.78*j)-sin(t),cos(t)+.52*j),()=>0,false);
     }
-    return pose(rings[rings.length-1][0],0,0,B)
+    return pose(rings[rings.length-1][0],0,0)
    };
    const ankle=limb([side*8.2,-1,-1],legRings,42,thigh,shin,false);
    const shoe=[[-7,4,10,4.9],[-5.7,4.9,12,5],[-3,4.95,11.7,4.8],[0,4.2,8,2.1],[3,3.51,4.8,.3],[5,3,3,0]];
@@ -493,17 +520,25 @@ g.createAvatarLab=function(host){
   }
   // Height, widths in the coronal and sagittal planes, pleat amplitude.
   const tunic=[[-26,24,20,1],[-24.6,23.6,19.8,.98],[-22,23,19.5,.94],[-16,22,18.8,.87],[-10,21,17.8,.76],[-3,20,16,.62],[4,19,14.2,.45],[10,18.1,12.7,.32],[15,16.5,11.3,.18],[19,15.7,10.95,0],[21,15.7,11,0],[23,15.9,11.2,.03],[28,16.6,11.8,.08],[34,18.2,12.7,.1],[39,19.2,13.55,.09],[44,19.8,13.8,.06],[49,19.4,13.15,0],[53,19.5,11.8,0],[56,18,10.5,0],[58,15,9.6,0],[60.5,10,8.1,0],[62,8.3,7.5,0],[64,8.15,7.35,0]];
+  const ripple=.08*cos(2*phase),pleat=1.38+1.16*flair;
+  let lastBand=-1,f,legRoom,bend,curve,shift;
   function fabric(j,t){
-   const [height,rx,rz,k]=tunic[j],f=k*flair,legRoom=abs(wave)*k*k;
-   if(j>=10)t+=.186*sin(2*t)*sin(PI*(j-10)/11-.26);
+   const [height,rx,rz,k]=tunic[j];
+   if(j!==lastBand){
+    lastBand=j;f=k*flair;legRoom=abs(wave)*k*k;
+    bend=j>=10?sin(PI*(j-10)/11-.26):0;
+    const yoke=smooth((j-10)/2)*(1-smooth((j-18)/2));
+    curve=.205*yoke*((j-15)/3)**2;
+    shift=k*ripple
+   }
+   if(bend)t+=.186*sin(2*t)*bend;
    // Draw side panels inward at the shoulder and underarm.
-   const yoke=smooth((j-10)/2)*(1-smooth((j-18)/2));
-   t-=.205*yoke*((j-15)/3)**2*sin(4*t);
-   const u=t-.26*f*wave+.08*k*cos(2*phase);
-   const fold=k*((1.38+1.16*flair)*cos(u*10)+.94*sin(5*u+phase));
-   const y=height+k*k*(2.9*flair*sin(3*u+phase)+2.1*wave*sin(t));
-   const x=(rx+13*f+fold)*sin(t)+4.4*f*wave;
-   const z=(rz+10*f+fold+7.8*legRoom)*cos(t)-4.5*k*k*flair+4.5*k*k*wave*sin(t);
+   if(curve)t-=curve*sin(4*t);
+   const u=t-.26*f*wave+shift,s=sin(t);
+   const fold=k*(pleat*cos(u*10)+.94*sin(5*u+phase));
+   const y=height+k*k*(2.9*flair*sin(3*u+phase)+2.1*wave*s);
+   const x=(rx+13*f+fold)*s+4.4*f*wave;
+   const z=(rz+10*f+fold+7.8*legRoom)*cos(t)-4.5*k*k*flair+4.5*k*k*wave*s;
    return turn(x,y,z)
   }
   const dress=n=>ringed(tunic.length,n,fabric,j=>j>8&&j<11?.14:1,true,1,true);
@@ -585,6 +620,6 @@ g.createAvatarLab=function(host){
   if(prevA!==s.a||prevB!==s.b||prevYaw!==s.yaw)sync(true)
  }
  lang();
- return {set,lang,showProgress,setQuality,destroy(){alive=false;meshes.length=pool.length=tones.length=0;canvas.width=canvas.height=1;cancelAnimationFrame(request);ro.disconnect();root.remove()}}
+ return {set,lang,showProgress,setQuality,setVisible,flushFrame,destroy(){alive=false;meshes.length=pool.length=tones.length=0;canvas.width=canvas.height=1;cancelAnimationFrame(request);ro.disconnect();root.remove()}}
 };
 })(window);

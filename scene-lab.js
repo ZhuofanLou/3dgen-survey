@@ -70,11 +70,27 @@ g.createSceneLab=function(host){
   let r=ctx.createRadialGradient(x,y,0,x,y,size);r.addColorStop(0,c+'a0');r.addColorStop(.33,c+'40');r.addColorStop(1,c+'00');
   ctx.fillStyle=r;ctx.fillRect(x-size,y-size,2*size,2*size)
  }
+ // Adjacent faces of a box share corners, outlines and a material. Project
+ // each corner once instead of building twelve world-space vertex arrays.
+ const materials=new Map();
  function box(x,y,z,w,d,h,c,edge=quality==='drag'?null:'#d7eeff44'){
-  const u=x+w,v=y+d,t=z+h;
-  poly([[x,v,z],[u,v,z],[u,v,t],[x,v,t]],tint(c,.76),edge,.55);
-  poly([[u,v,z],[u,y,z],[u,y,t],[u,v,t]],tint(c,.53),edge,.55);
-  quad(x,y,t,w,d,tint(c,1.12),edge,.62)
+  let faces=materials.get(c);
+  if(!faces){
+   faces=[tint(c,.76),tint(c,.53),tint(c,1.12)];materials.set(c,faces)
+  }
+  const u=x+w,v=y+d,base=z*ce,top=(z+h)*ce;
+  const x0=X+S*(x*ca-v*sa),x1=X+S*(u*ca-v*sa),x2=X+S*(u*ca-y*sa),x3=X+S*(x*ca-y*sa);
+  const a=(x*sa+v*ca)*se,b=(u*sa+v*ca)*se,p=(u*sa+y*ca)*se;
+  const bottom=Y+S*(b-base),y0=Y+S*(a-top),y1=Y+S*(b-top),y2=Y+S*(p-top);
+  ctx.beginPath();ctx.moveTo(x0,Y+S*(a-base));ctx.lineTo(x1,bottom);ctx.lineTo(x1,y1);ctx.lineTo(x0,y0);ctx.closePath();
+  ctx.fillStyle=faces[0];ctx.fill();
+  if(edge){ctx.lineWidth=.55;ctx.strokeStyle=edge;ctx.stroke()}
+  ctx.beginPath();ctx.moveTo(x1,bottom);ctx.lineTo(x2,Y+S*(p-base));ctx.lineTo(x2,y2);ctx.lineTo(x1,y1);ctx.closePath();
+  ctx.fillStyle=faces[1];ctx.fill();
+  if(edge)ctx.stroke();
+  ctx.beginPath();ctx.moveTo(x3,Y+S*((x*sa+y*ca)*se-top));ctx.lineTo(x2,y2);ctx.lineTo(x1,y1);ctx.lineTo(x0,y0);ctx.closePath();
+  ctx.fillStyle=faces[2];ctx.fill();
+  if(edge){ctx.lineWidth=.62;ctx.stroke()}
  }
  function shade(x,y,w,d,alpha=.66,z=.004){
   const p=pt(x,y,z),a=ctx.createRadialGradient(0,0,0,0,0,1);
@@ -406,6 +422,7 @@ g.createSceneLab=function(host){
   for(let i=0;i<nx-1;i++)cliff(rows[ny-1][i],rows[ny-1][i+1],'#21374a');
   for(let j=0;j<ny-1;j++)cliff(rows[j][nx-1],rows[j+1][nx-1],'#172b40');
   const warmth=warm>.1?round(14*warm):0;
+  let lastColor=null;
   function face(f){
    const {a,b,c,h,base}=f;
    let color;
@@ -426,21 +443,25 @@ g.createSceneLab=function(host){
     }
    }
    ctx.beginPath();ctx.moveTo(a[3],a[4]);ctx.lineTo(b[3],b[4]);ctx.lineTo(c[3],c[4]);ctx.closePath();
-   ctx.fillStyle=color;ctx.fill();ctx.strokeStyle=mesh?'#86def878':color;ctx.stroke();
+   if(color!==lastColor){
+    ctx.fillStyle=color;if(!mesh)ctx.strokeStyle=color;
+    lastColor=color
+   }
+   ctx.fill();ctx.stroke();
   }
   let index=0;
+  if(mesh)ctx.strokeStyle='#86def878';
   for(let j=0;j<ny-1;j++){
    const y=-2.12+j*dy;
    ctx.lineWidth=mesh?.46:.72;
    for(let i=0;i<nx-1;i++){
     face(faces[index++]);face(faces[index++])
    }
-   const x=river(y);
-   if(!mesh){
-    const u=x+.12*sin(j*53.85),l=.037+.024*cos(j*32.7);
-    line([u-l,y,-.013],[u+l,y,-.01],cold+'96',.93);
-   }
-   if(!mesh&&j%3===0)line([x-.10,y,-.01],[x+.05,y+.025,-.01],'#efffff86',.75)
+   if(mesh)continue;
+   lastColor=null;
+   const x=river(y),u=x+.12*sin(j*53.85),l=.037+.024*cos(j*32.7);
+   line([u-l,y,-.013],[u+l,y,-.01],cold+'96',.93);
+   if(j%3===0)line([x-.10,y,-.01],[x+.05,y+.025,-.01],'#efffff86',.75)
   }
   // Small conifers at deterministic positions. Keep the road and the river clear.
   if(!mesh){
@@ -564,7 +585,6 @@ g.createSceneLab=function(host){
   if(e.target.matches('[data-name="parts"]'))partsFixed=true
  };
  function tick(){
-  req=0;if(dead)return;
   const damp=(n,target)=>screen.matches||abs(n-target)<.003?target:mix(n,target,.26);
   chair=damp(chair,slide);
   const target=phase===1?(guided&&!partsFixed?offset:parts?1:0):0;
@@ -572,14 +592,40 @@ g.createSceneLab=function(host){
   draw();
   if(chair!==slide||offset!==target)invalidate()
  }
- function invalidate(){if(!req&&!dead)req=requestAnimationFrame(tick)}
+ // The page can consume a queued draw in its own animation frame. Standalone
+ // controls still coalesce pointer events, and hidden views retain only state.
+ let enabled=true,pending=false;
+ function invalidate(){
+  if(dead)return;
+  pending=true;
+  if(enabled&&!req&&!(W<2||H<2))req=requestAnimationFrame(frame)
+ }
+ function frame(){
+  req=0;
+  if(!enabled||!pending||dead)return;
+  pending=false;tick()
+ }
+ function flushFrame(){
+  if(!req)return;
+  cancelAnimationFrame(req);frame()
+ }
+ function setVisible(on){
+  if(dead||enabled===on)return;
+  enabled=on;
+  if(!enabled){cancelAnimationFrame(req);req=0}
+  else if(pending)invalidate()
+ }
  let drag=null;
  C.onpointerdown=e=>{
   if(e.button!==0||drag)return;
   C.setPointerCapture(e.pointerId);drag={i:e.pointerId,x:e.clientX,a:view[phase]}
  };
  C.onpointermove=e=>{
-  if(drag&&drag.i===e.pointerId){fixedView[phase]=true;view[phase]=clamp(drag.a+(e.clientX-drag.x)/W*1.89,.08,1.36);invalidate()}
+  if(drag&&drag.i===e.pointerId&&W>=2){
+   fixedView[phase]=true;
+   const angle=clamp(drag.a+(e.clientX-drag.x)/W*1.89,.08,1.36);
+   if(angle!==view[phase]){view[phase]=angle;invalidate()}
+  }
  };
  C.onpointerup=C.onpointercancel=C.onlostpointercapture=()=>{drag=null};
  C.onkeydown=e=>{
@@ -657,6 +703,6 @@ g.createSceneLab=function(host){
  });resize.observe(C);
  function destroy(){dead=true;resize.disconnect();cancelAnimationFrame(req);ui.remove()}
  set(0);
- return {set,lang,destroy,showProgress,resume,setQuality}
+ return {set,lang,destroy,showProgress,resume,setQuality,setVisible,flushFrame}
 };
 })(window);

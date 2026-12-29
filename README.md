@@ -53,6 +53,10 @@ Three.js and the Inter and Source Serif 4 fonts are bundled with their licenses 
 
 ## Maintaining the static site
 
-Edit `index.template.html`, `opening.js` or the individual JS and CSS sources. Run `node build.cjs` in this directory and commit the refreshed `survey.js`, `survey.css` and `index.html`. No dependency installation is required. The standalone Three.js file loads as the reader approaches the 3D Studio.
+Edit `index.template.html`, `opening.js` or the individual JS and CSS sources. Run `node build.cjs` in this directory and commit the refreshed `survey.js`, `survey.css` and `index.html`. No dependency installation is required. The standalone Three.js file, vehicle and surface maps load in parallel as the reader approaches the 3D Studio.
+
+The interactive excerpts in `assets/chapters` come from the 24 fps supercar master. `mesh.mp4` begins at frame 107 and contains 108 frames. `unwrap.mp4` begins at frame 216 and contains 167 frames. Both are silent 1280 × 640 H.264 clips with keyframes at most 12 frames apart. The controls retain the original film timestamps. Small WebP images are used for the Compare buttons only. The comparison itself uses the archived PNGs.
+
+Motion Lab uses losslessly packed geometry and measured poses on the web. After editing any of the four data scripts in `assets/motion`, run `node pack-motion.cjs` from this directory and commit the updated binary files alongside the scripts. Offline previews and browsers without streaming decompression use the original motion scripts. Run `node pack-vehicle.cjs` after replacing the vehicle export. The web viewer reads the packed car geometry and falls back to the original script if the pack is unavailable.
 
 The generated HTML contains the stylesheet and the first 108 frames of the silent opening in short MP4 fragments. MediaSource clients append the remaining 708 frames from `assets/preview/next-hd.mp4`, `next-cover.mp4` or `next-small.mp4` at 4.5 seconds. Keep all three renditions aligned with the 24 fps master. On local file previews and browsers without MediaSource, the player starts the same opening from memory and switches to the normal preview. A seek outside the buffered range also uses native MP4 playback. The HD player and the original downloadable films are unchanged.

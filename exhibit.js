@@ -61,13 +61,15 @@ function create(container,initAsset=0,initStage=2) {
  function roundBox(w,h,d,r){
   if(!r)return new T.BoxGeometry(w,h,d);
   const a=new T.BoxGeometry(1,1,1,5,5,5),pos=a.attributes.position,nor=a.attributes.normal;
-  const s=[w*.5,h*.5,d*.5];r=min(r,...s)*.999;
+  const s=[w*.5,h*.5,d*.5],p=V(),n=V(),v=[0,0,0],c=[0,0,0];r=min(r,...s)*.999;
   for(let i=0;i<pos.count;i++){
-   const p=V().fromBufferAttribute(pos,i);
-   const v=p.toArray().map((k,j)=>Math.sign(k)*(s[j]-r+r*max(0,(abs(k)-.1)*2.5)));
-   const c=v.map((k,j)=>max(r-s[j],min(s[j]-r,k)));
-   const n=V(...v).sub(V(...c)).normalize();
-   pos.setXYZ(i,c[0]+r*n.x,c[1]+r*n.y,c[2]+r*n.z);nor.setXYZ(i,n.x,n.y,n.z);
+   p.fromBufferAttribute(pos,i).toArray(v);
+   for(let j=0;j<3;j++){
+    const k=v[j];v[j]=Math.sign(k)*(s[j]-r+r*max(0,(abs(k)-.1)*2.5));
+    c[j]=max(r-s[j],min(s[j]-r,v[j]))
+   }
+   n.set(v[0]-c[0],v[1]-c[1],v[2]-c[2]).normalize();
+   pos.setXYZ(i,c[0]+r*n.x,c[1]+r*n.y,c[2]+r*n.z);nor.setXYZ(i,n.x,n.y,n.z)
   }
   return a
  }
@@ -113,7 +115,7 @@ function create(container,initAsset=0,initStage=2) {
  }
  // Merge the static pieces on each rigid link. Joints retain independent transforms.
  const links=[],base=[];
- function bake(root){
+ function* bake(root){
   const linked=[],materials=new Map();
   function walk(o,M){
    o.updateMatrix();const a=M.clone().multiply(o.matrix);
@@ -143,9 +145,10 @@ function create(container,initAsset=0,initStage=2) {
    const geo=new T.BufferGeometry();
    geo.setAttribute('position',new T.BufferAttribute(positions,3));geo.setAttribute('normal',new T.BufferAttribute(normals,3));geo.setAttribute('uv',new T.BufferAttribute(uv,2));geo.setIndex(new T.BufferAttribute(ix,1));
    const ob=part(root,geo,m,0,0,0);ob.castShadow=!m.map;ob.receiveShadow=true;
-   ob.userData.finish=m;root.userData.meshes.push(ob);base.push(ob)
+   ob.matrixAutoUpdate=false;ob.userData.finish=m;root.userData.meshes.push(ob);base.push(ob);
+   yield
   }
-  for(const [ob,M] of linked){M.decompose(ob.position,ob.quaternion,ob.scale);root.add(ob);bake(ob)}
+  for(const [ob,M] of linked){M.decompose(ob.position,ob.quaternion,ob.scale);root.add(ob);yield* bake(ob)}
  }
 
 
@@ -606,7 +609,7 @@ function create(container,initAsset=0,initStage=2) {
 
 
  if(!container){
-  const obj=rover(new T.Group());bake(obj.root);obj.pose(0,false);obj.root.updateMatrixWorld(true);
+  const obj=rover(new T.Group());for(const _ of bake(obj.root)){}obj.pose(0,false);obj.root.updateMatrixWorld(true);
   return obj;
  }
 
@@ -679,7 +682,8 @@ function create(container,initAsset=0,initStage=2) {
    }
   }
   if(stage===0)for(const link of obj.links){
-   const cloud=link.userData.cloud,C=cloud.geometry.attributes.color,pts=projection(cloud);
+   const cloud=link.userData.cloud;if(!cloud)continue;
+   const C=cloud.geometry.attributes.color,pts=projection(cloud);
    for(let i=0;i<pts.length;i+=3)dot(pts[i],pts[i+1],pts[i+2],color.fromBufferAttribute(C,i/3).convertLinearToSRGB(),1)
   }
   if(stage===1)for(const ob of obj.base){
@@ -699,6 +703,7 @@ function create(container,initAsset=0,initStage=2) {
  }
 
 
+ let fitDirty=true,revision=0,pending=null,compiling=false,warmed=false,waitForDetails=false;
  let asset=0,stage=2,obj=null,shades=[],visible=true,paused=!!g.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
  let yaw=0,pitch=0,spin=0,clock=0,width=0,height=0,ratio=1,dirty=true,drag=null,request=0,last=0;
  const depthFill=new T.MeshBasicMaterial({colorWrite:false,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:3});
@@ -737,78 +742,172 @@ function create(container,initAsset=0,initStage=2) {
   pc.material.onBeforeCompile=shader=>{shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n gl_Position.z -= 0.00077*gl_Position.w;')};
   pc.frustumCulled=false;link.add(pc);link.userData.cloud=pc
  }
- function frame(){
-  const points=[];
-  for(const ob of obj.base){
-   const geo=ob.geometry, p=geo.attributes.position;geo.computeBoundingBox();
-   const step=max(1,Math.floor(p.count/850));
-   for(let i=0;i<p.count;i+=step)points.push(V().fromBufferAttribute(p,i).applyMatrix4(ob.matrixWorld))
+ // Sample the pose once. Keep a packed copy for camera fitting on drag.
+ function frame(model){
+  let count=0;
+  const step=n=>max(1,Math.floor(n/850));
+  for(const ob of model.base){
+   const n=ob.geometry.attributes.position.count;count+=Math.ceil(n/step(n))
+  }
+  const points=new Float64Array(count*3),p=V();let at=0;
+  for(const ob of model.base){
+   const attr=ob.geometry.attributes.position,stride=step(attr.count);
+   for(let i=0;i<attr.count;i+=stride){
+    p.fromBufferAttribute(attr,i).applyMatrix4(ob.matrixWorld).toArray(points,at);at+=3
+   }
   }
   return points
  }
  function reframe(){
-  if(!obj||!width||!height)return;
+  fitDirty=false;
   const h=V(cos(yaw),0,-sin(yaw)),v=V(-sin(yaw)*sin(pitch),cos(pitch),-cos(yaw)*sin(pitch));
   let lo=1e5,hi=-lo,b=lo,t=-lo;
-  for(const p of obj.points){const a=p.dot(h),q=p.dot(v);lo=min(lo,a);hi=max(hi,a);b=min(b,q);t=max(t,q)}
+  const p=obj.points;
+  for(let i=0;i<p.length;i+=3){
+   const a=p[i]*h.x+p[i+2]*h.z,q=p[i]*v.x+p[i+1]*v.y+p[i+2]*v.z;
+   lo=min(lo,a);hi=max(hi,a);b=min(b,q);t=max(t,q)
+  }
   const aspect=width/height,H=max(t-b,(hi-lo)/aspect)/obj.margin,W=H*aspect;
   obj.target=h.multiplyScalar((lo+hi)/2).addScaledVector(v,(t+b)/2);
   const depth=V(sin(yaw)*cos(pitch),sin(pitch),cos(yaw));
   obj.target.addScaledVector(depth,obj.center.dot(depth));
   Object.assign(cam,{left:-W/2,right:W/2,top:H/2,bottom:-H/2});cam.updateProjectionMatrix()
  }
+ // Equivalent to THREE.EdgesGeometry on the baked, indexed meshes.
+ // Weld once per vertex at 1e-4, then pair directed edges by integer IDs
+ // instead of allocating strings and Vector3s for every triangle edge.
+ function outline(geo,angle){
+  const v=geo.attributes.position,ix=geo.index.array,ids=new Uint32Array(v.count);
+  const verts=new Map(),edges=new Map(),out=[],limit=cos(angle*PI/180);
+  for(let i=0;i<v.count;i++){
+   const x=Math.round(v.getX(i)*1e4),y=Math.round(v.getY(i)*1e4),z=Math.round(v.getZ(i)*1e4);
+   const key=max(abs(x),abs(y),abs(z))<65536?(x*131072+y)*131072+z:x+','+y+','+z;
+   let id=verts.get(key);if(id===undefined){id=verts.size;verts.set(key,id)}
+   ids[i]=id
+  }
+  const a=V(),b=V(),c=V(),n=V(),normals=new Float64Array(ix.length);
+  function emit(i,j){out.push(v.getX(i),v.getY(i),v.getZ(i),v.getX(j),v.getY(j),v.getZ(j))}
+  const next=k=>k%3===2?k-2:k+1;
+  for(let i=0;i<ix.length;i+=3){
+   const u=ix[i],w=ix[i+1],z=ix[i+2];
+   if(ids[u]===ids[w]||ids[w]===ids[z]||ids[z]===ids[u])continue;
+   T.Triangle.getNormal(a.fromBufferAttribute(v,u),b.fromBufferAttribute(v,w),c.fromBufferAttribute(v,z),n).toArray(normals,i);
+   for(let k=i;k<i+3;k++){
+    const from=ix[k],to=ix[next(k)],x=ids[from],y=ids[to],opposite=y*verts.size+x;
+    const prev=edges.get(opposite);
+    if(prev>=0){
+     const j=prev-prev%3;
+     if(n.x*normals[j]+n.y*normals[j+1]+n.z*normals[j+2]<=limit)emit(from,to);
+     edges.set(opposite,-1)
+    }else{
+     const key=x*verts.size+y;if(!edges.has(key))edges.set(key,k)
+    }
+   }
+  }
+  for(const k of edges.values())if(k>=0)emit(ix[k],ix[next(k)]);
+  return new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(out,3))
+ }
+ const yieldTask=()=>g.scheduler?.yield?.()||new Promise(resolve=>setTimeout(resolve,0));
+ async function addDetails(id,model,mode){
+  let start=performance.now();
+  for(const link of model.links){
+   if(mode===0&&!link.userData.cloud)pointSet(link,[323,626,321][asset]);
+   if(mode===1)for(const ob of link.userData.meshes){
+    const m=ob.userData.finish;
+    if(m.map||ob.userData.edges)continue;
+    const type=m===orange||m===rust?1:m===glass||m===blue?2:0;
+    const lines=new T.LineSegments(outline(ob.geometry,asset===1?3.7:12),lineMat[type]);
+    lines.matrixAutoUpdate=false;link.add(lines);ob.userData.edges=lines;
+    if(performance.now()-start>=5){
+     invalidate();await yieldTask();if(id!==revision)return;
+     start=performance.now()
+    }
+   }
+   if(mode===0&&performance.now()-start>=5){
+    invalidate();await yieldTask();if(id!==revision)return;
+    start=performance.now()
+   }
+  }
+  waitForDetails=false;invalidate()
+ }
  function visualize(){
+  revision++;
+  // The software renderer rasterizes the full scene on the CPU. Only draw
+  // once the point cloud or outlines are complete on that path.
+  waitForDetails=!gl&&stage<2;
   for(const link of obj.links){
-   if(stage===0&&!link.userData.cloud)pointSet(link,[323,626,321][asset]);
    if(link.userData.cloud)link.userData.cloud.visible=stage===0;
    for(const ob of link.userData.meshes){
     const m=ob.userData.finish;
     ob.visible=stage>=2||!m.map;
     ob.renderOrder=stage===0?-1:0;
     ob.material=stage===0?depthFill:stage===1?lineFill:m;
-    if(stage===1&&!m.map&&!ob.userData.edges){
-     const type=m===orange||m===rust?1:m===glass||m===blue?2:0;
-     const lines=new T.LineSegments(new T.EdgesGeometry(ob.geometry,asset===1?3.7:12),lineMat[type]);
-     link.add(lines);ob.userData.edges=lines
-    }
     if(ob.userData.edges)ob.userData.edges.visible=stage===1
    }
   }
   ground.visible=stage>=2;shades.forEach(o=>o.visible=stage>=1);
   if(gl){gl.shadowMap.enabled=stage>=2;gl.shadowMap.needsUpdate=stage>=2}
+  if(stage<2)addDetails(revision,obj,stage)
+ }
+ // Assemble the next asset off-scene. Slicing at material boundaries
+ // keeps scrolling responsive and lets a newer selection cancel this job.
+ async function assemble(job){
+  await yieldTask();if(pending!==job)return;
+  const root=new T.Group(),data=[rover,explorer,outpost][job.k](root);
+  await yieldTask();if(pending!==job)return;
+  links.length=0;base.length=0;
+  let start=performance.now();
+  for(const _ of bake(root)){
+   if(performance.now()-start<5)continue;
+   await yieldTask();if(pending!==job)return;
+   start=performance.now()
+  }
+  const model=Object.assign(data,{root,links:links.slice(),base:base.slice()});
+  model.pose(0,false);root.updateMatrixWorld(true);
+  model.center=new T.Box3().setFromObject(root).getCenter(V());model.points=frame(model);
+  scene.add(root);models[job.k]=model;
+  set(job.k,job.s)
+ }
+ async function warm(model){
+  warmed=true;compiling=true;
+  try{await gl.compileAsync(model.root,cam,scene)}
+  catch(e){console.warn('Compiling materials on first render.',e)}
+  finally{compiling=false;invalidate()}
  }
  function set(k=asset,s=stage){
   k=min(2,max(0,k|0));s=min(3,max(0,s|0));
+  if(!models[k]){
+   if(pending?.k===k)pending.s=s;
+   else{pending={k,s};assemble(pending)}
+   return
+  }
+  pending=null;
   if(!obj||asset!==k){
    if(obj)obj.root.visible=false;
    for(const sh of shades){scene.remove(sh);sh.geometry.dispose();sh.material.dispose()}shades=[];
    asset=k;
-   if(!models[k]){
-    const root=node(scene);
-    links.length=0;base.length=0;
-    const data=[rover,explorer,outpost][k](root);bake(root);
-    obj=models[k]=Object.assign(data,{root,links:links.slice(),base:base.slice()});
-    obj.pose(0,false);root.updateMatrixWorld(true);
-    obj.center=new T.Box3().setFromObject(root).getCenter(V());obj.points=frame()
-   }
    obj=models[k];obj.root.visible=true;
    shadow(0,0,...obj.shadow,.22);
    for(const [x,z,w,h] of obj.spots)shadow(x,z,w,h,.36);
-   yaw=obj.yaw;pitch=obj.pitch;spin=0;drag=null;reframe()
+   yaw=obj.yaw;pitch=obj.pitch;spin=0;drag=null;fitDirty=true
   }
-  stage=s;clock=0;obj.pose(0,stage===3);visualize();reframe();invalidate()
+  stage=s;clock=0;obj.pose(0,stage===3);visualize();
+  if(!warmed&&gl?.compileAsync&&stage>=2)warm(obj);
+  invalidate()
  }
- function reset(){drag=null;spin=0;clock=0;yaw=obj.yaw;pitch=obj.pitch;reframe();invalidate()}
- function pause(flag){paused=!!flag;invalidate()}
+ function reset(){if(!obj)return;drag=null;spin=0;clock=0;yaw=obj.yaw;pitch=obj.pitch;fitDirty=true;invalidate()}
+ function pause(flag){if(paused===!!flag)return;paused=!!flag;last=0;invalidate()}
  function resize(){
   const w=max(1,holder.clientWidth),h=max(1,holder.clientHeight);
-  ratio=min(max(gl?1.3:1,g.devicePixelRatio||1),gl?1.86:1.15,Math.sqrt(1350000/(w*h)));
-  width=w;height=h;
-  if(gl){gl.setPixelRatio(ratio);gl.setSize(w,h,false)}
+  const dpr=min(max(gl?1.3:1,g.devicePixelRatio||1),gl?1.86:1.15,Math.sqrt(1350000/(w*h)));
+  if(w===width&&h===height&&dpr===ratio)return;
+  width=w;height=h;ratio=dpr;
+  if(gl)gl.setDrawingBufferSize(w,h,ratio);
   else{holder.width=Math.round(w*ratio);holder.height=Math.round(h*ratio)}
-  reframe();invalidate()
+  fitDirty=true;invalidate()
  }
  function draw(){
+  if(fitDirty)reframe();
   const a=yaw+.119*sin(spin),c=cos(pitch);
   cam.position.set(sin(a)*c,sin(pitch),cos(a)*c).multiplyScalar(18).add(obj.target);cam.lookAt(obj.target);
   if(stage===3){obj.pose(clock,true);if(gl)gl.shadowMap.needsUpdate=true}
@@ -816,11 +915,11 @@ function create(container,initAsset=0,initStage=2) {
   if(gl)gl.render(scene,cam);else software()
  }
  function schedule(){
-  if(visible&&!document.hidden&&!request&&holder.isConnected)request=requestAnimationFrame(tick)
+  if(visible&&!document.hidden&&!request&&!compiling&&!waitForDetails&&holder.isConnected)request=requestAnimationFrame(tick)
  }
  function invalidate(){dirty=true;schedule()}
  function tick(now){
-  request=0;if(!visible||document.hidden||!holder.isConnected||!obj){last=0;return}
+  request=0;if(!visible||document.hidden||!holder.isConnected||!obj||compiling||waitForDetails){last=0;return}
   const animate=!paused&&(stage===3||!drag);
   const delay=gl?(stage===3?32:48):105;
   if(dirty||animate&&now-last>=delay){
@@ -832,13 +931,13 @@ function create(container,initAsset=0,initStage=2) {
   if(animate)schedule()
  }
  holder.addEventListener('pointerdown',e=>{
-  if(drag||e.button>0)return;
+  if(drag||e.button>0||!obj)return;
   holder.setPointerCapture(e.pointerId);yaw+=.119*sin(spin);spin=0;
   drag=[e.pointerId,e.clientX,e.clientY,yaw,pitch];holder.style.cursor='grabbing'
  });
  holder.addEventListener('pointermove',e=>{
   if(!drag||drag[0]!==e.pointerId)return;
-  yaw=drag[3]-(e.clientX-drag[1])*4.8/width;pitch=max(.025,min(1.39,drag[4]+(e.clientY-drag[2])*2.4/height));reframe();invalidate()
+  yaw=drag[3]-(e.clientX-drag[1])*4.8/width;pitch=max(.025,min(1.39,drag[4]+(e.clientY-drag[2])*2.4/height));fitDirty=true;invalidate()
  });
  function release(e){
   if(!drag||drag[0]!==e.pointerId)return;

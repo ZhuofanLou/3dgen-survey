@@ -116,6 +116,32 @@ const book=['objects','avatars','scenes'].map((key,g)=>({
  visible:false,phase:0,last:0,played:false,mode:'tabs',demo:null
 }));
 const auto=s=>!s.rest&&!s.paused&&!s.held.has(s.i)&&!s.away&&(!reduced.matches||s.optIn);
+// Keep each short, silent extract seekable without reopening the feature film.
+// Controls and saved positions use the original film's 24 fps timeline.
+const clips=[],conserve=()=>navigator.connection?.saveData||/2g/.test(navigator.connection?.effectiveType||'');
+const clipPath=i=>'assets/chapters/'+(i===1?'mesh':'unwrap')+'.mp4';
+function clip(i){
+ if(clips[i])return clips[i];
+ const v=clips[i]=document.createElement('video');
+ v.playsInline=v.muted=v.defaultMuted=v.disablePictureInPicture=true;
+ v.preload='auto';v.poster='assets/edition/parallax'+i+'.webp';
+ v.src=clipPath(i);
+ return v
+}
+function releaseClips(){
+ const s=book[0];
+ if(s.visible||s.near)return;
+ // Drop decoder surfaces after leaving Objects. The network cache can
+ // retain the short files. Saved film times and manual control survive.
+ for(const [i,v] of clips.entries()){
+  if(!v)continue;
+  v.pause();v.removeAttribute('src');v.load();
+  if(!v.isConnected)clips[i]=null
+ }
+}
+function prime(i){
+ if(i&&!document.hidden&&!conserve()&&!reduced.matches)clip(i)
+}
 function gallery(container,s){
  const t=text;
  container.innerHTML='<div class="plate"><div class="plate-pics"><div class="pair"><div><span>'+t('Input','输入图')+'</span><img src="assets/chapters/input.jpg" alt="'+t('Reference photograph of the race car','赛车参考图')+'"></div><div class="race-out"><span></span><img></div></div><p></p></div><div class="plate-pager"><button data-dir="-1" aria-label="'+t('Previous panel','上一幅')+'">←</button><select aria-label="'+t('Method in figure','选择图中方法')+'">'+racers.map(([title],k)=>'<option value="'+k+'">'+(k+1)+' / '+racers.length+'　'+title+'</option>').join('')+'</select><button data-dir="1" aria-label="'+t('Next panel','下一幅')+'">→</button></div></div>';
@@ -126,6 +152,11 @@ function gallery(container,s){
   const [name,id]=racers[j];
   $('span',out).textContent=photo.alt=name;
   photo.src='assets/chapters/race'+j+'.jpg';
+  if(!conserve()&&auto(s)){
+   const next=new Image();next.decoding='async';next.fetchPriority='low';
+   next.src='assets/chapters/race'+((j+1)%racers.length)+'.jpg';
+   next.decode?.().catch(()=>{})
+  }
   if(!reduced.matches&&photo.animate)photo.animate([{opacity:.5},{opacity:1}],{duration:270});
   $('.plate-pics p',container).innerHTML=cites(t('Compare the wheels and rear wing','对照车轮和尾翼的形状')+' ['+id+']');
  }
@@ -142,9 +173,12 @@ function gallery(container,s){
 function scrub(parent,s){
  const t=text,i=s.i,mesh=i===1,lo=mesh?4.46:9,hi=mesh?8.92:15.92;
  const stops=mesh?[[4.46,t('Surface','曲面')],[5.96,t('Triangles','三角网')],[7.62,t('Quads','四边网')]]:[[9.85,t('Unwrap','展开')],[11.52,t('UV islands','UV 岛')],[12.6,t('PBR maps','材质通道')],[15.82,t('Paint','涂装')]];
- parent.innerHTML='<div class="chapter-shot"><video muted playsinline preload="metadata" disablepictureinpicture aria-label="'+t('Supercar film excerpt','超跑影片片段')+'" poster="assets/edition/parallax'+i+'.webp" src="'+window.previewFilm('parallax')+'"></video><div class="shot-marks">'+stops.map(([,tag])=>'<button>'+tag+'</button>').join('')+'</div><input aria-label="'+t('Scrub film detail','逐帧查看本段镜头')+'" type="range" step="0.01" min="'+lo+'" max="'+hi+'"></div>';
- const v=$('video',parent),input=$('input',parent),buttons=[...parent.querySelectorAll('button')];
- let pending=false,blocked=false,marked=-1;
+ const origin=mesh?107/24:9;
+ parent.innerHTML='<div class="chapter-shot"><div class="shot-marks">'+stops.map(([,tag])=>'<button>'+tag+'</button>').join('')+'</div><input aria-label="'+t('Scrub film detail','逐帧查看本段镜头')+'" type="range" step="0.01" min="'+lo+'" max="'+hi+'"></div>';
+ const v=clip(i),input=$('input',parent),buttons=[...parent.querySelectorAll('button')];
+ v.setAttribute('aria-label',t('Supercar film excerpt','超跑影片片段'));
+ parent.firstElementChild.prepend(v);
+ let pending=false,blocked=false,marked=-1,requested=0,queuedSeek=true;
  function reflect(time){
   s.saved[i]=time;input.value=time;
   const nearest=stops.reduce((best,[x],k)=>Math.abs(x-time)<Math.abs(stops[best][0]-time)?k:best,0);
@@ -152,28 +186,55 @@ function scrub(parent,s){
    marked=nearest;buttons.forEach((b,k)=>b.setAttribute('aria-pressed',String(k===nearest)))
   }
  }
+ function handleSeek(){
+  requested=0;
+  if(!queuedSeek||!v.readyState||v.seeking)return;
+  queuedSeek=false;
+  const pos=clamp(s.saved[i]-origin,0,v.duration-1/48);
+  if(Math.abs(v.currentTime-pos)>.005)v.currentTime=pos
+ }
+ // Coalesce fast scrubs. Finish on the exact requested frame even if a
+ // previous seek is still being decoded when the pointer is released.
  function seek(time){
-  reflect(time);
-  if(v.readyState>0)v.currentTime=time;
+  reflect(time);queuedSeek=true;
+  if(!requested)requested=requestAnimationFrame(handleSeek)
  }
  input.oninput=()=>seek(+input.value);
  buttons.forEach((b,k)=>b.onclick=()=>seek(stops[k][0]));
- v.onloadedmetadata=()=>seek(s.saved[i]);
- seek(s.saved[i]??(auto(s)?lo:stops[1][0]));
- v.muted=true;
+ v.onloadedmetadata=v.onseeked=()=>{if(!requested&&queuedSeek)handleSeek()};
+ reflect(s.saved[i]??(auto(s)?lo:stops[1][0]));
+ handleSeek();
+ const ahead=()=>{if(s.visible&&mesh)prime(2)};
+ v.onloadeddata=ahead;
+ if(v.readyState>=2)ahead();
+ function play(){
+  if(!pending&&!blocked&&v.paused&&!v.ended){
+   pending=true;v.play().catch(err=>{blocked=err.name==='NotAllowedError'}).finally(()=>pending=false)
+  }
+ }
+ v.onerror=()=>{s.rest=true;indicator(s)};
+ if(v.error)v.load();
  s.demo={
+  waiting(){
+   // Some mobile browsers ignore preload until play() is requested.
+   if(v.readyState<2&&!v.error)play();
+   return requested||v.seeking||v.readyState<2||(!v.paused&&v.readyState<3&&!v.ended)
+  },
   tick(dt,delta){
-   if(!v.readyState||v.seeking)return;
-   if(v.currentTime>=hi||v.currentTime<lo-.08){seek(lo);return}
-   if(blocked){seek(Math.min(hi,v.currentTime+dt/1000));return}
-   if(!pending&&v.paused){
-    pending=true;v.play().catch(err=>{blocked=err.name==='NotAllowedError'}).finally(()=>pending=false)
-   }
+   const time=origin+v.currentTime;
+   if(v.ended||time>=hi){seek(lo);return}
+   if(blocked){seek(Math.min(hi,time+dt/1000));return}
+   play();
    const rate=.84+Math.min(.58,delta*38);if(Math.abs(v.playbackRate-rate)>.1)v.playbackRate=rate;
-   reflect(v.currentTime)
+   reflect(Math.max(lo,time))
   },
   pause(){v.pause()},
-  destroy(){v.onloadedmetadata=null;v.pause();v.removeAttribute('src');v.load()}
+  restore(){
+   if(v.hasAttribute('src'))return;
+   queuedSeek=true;blocked=false;v.src=clipPath(i)
+  },
+  resume(){if(v.error)v.load();blocked=false;play()},
+  destroy(){cancelAnimationFrame(requested);v.onloadedmetadata=v.onloadeddata=v.onseeked=v.onerror=null;v.pause()}
  };
  return '<span>'+t('Original film','原创短片')+'</span>';
 }
@@ -181,6 +242,7 @@ function focusDemo(s){
  const {root,g,i}=s,t=text;
  clearTimeout(s.finish);
  if(!g)s.demo?.destroy?.();
+ else s.demo?.setVisible?.(false);
  s.rest=false;s.elapsedActive=0;s.travel=0;s.grab=false;
  s.demo=null;s.boost=0;s.elapsed=0;s.phase=0;s.last=0;
  const demo=$('.branch-demo',root),face=$('.branch-face',root),stills=$('.branch-stills',root);
@@ -230,8 +292,23 @@ function focusDemo(s){
   if(s.away)travel(true);
  }
  indicator(s);
+ visibleDemo(s);
  const active=isFace?face:g?demo:stills;
  if(!reduced.matches&&active.animate)active.animate([{opacity:.42,transform:'translateY(5px)'},{opacity:1,transform:'none'}],{duration:300,easing:'ease-out'});
+}
+function visibleDemo(s){
+ const on=s.visible&&!document.hidden&&!inBackground;
+ s.demo?.setVisible?.(on);
+ if(!s.g&&on)s.demo?.restore?.();
+ if(!s.g&&on&&s.i===0)prime(1);
+ if(!s.g&&on&&s.i===1&&clips[1]?.readyState>=2)prime(2);
+ if(s.g!==1)return;
+ const warm=on&&s.i<2;
+ if(warm&&!s.face){
+  s.face=window.createFaceLab($('.branch-face',s.root));
+  s.face.setVisible(false)
+ }
+ s.face?.prepare?.(warm)
 }
 function indicator(s){
  const b=$('.flow-play',s.root),running=auto(s);
@@ -289,7 +366,13 @@ function paint(ch,g){
  if(!s.rail){
   create(s);
   illustrations.observe(s.wrap);
-  s.rail.addEventListener('focusin',()=>mount(s))
+  s.rail.addEventListener('focusin',()=>mount(s));
+  if(!g)for(const type of ['pointerover','focusin']){
+   s.rail.addEventListener(type,e=>{
+    const i=[...s.rail.children].indexOf(e.target.closest('button'));
+    if(i>0)prime(i)
+   },{passive:true})
+  }
  }
  const header=$('.branch-header',root);
  $('.overline',header).textContent='§0'+num+'　/　'+t('Pages '+ch.pages,'第 '+ch.pages+' 页')+' ↗';
@@ -328,9 +411,30 @@ const illustrations=new IntersectionObserver(entries=>{
  for(const entry of entries){
   const s=book.find(item=>item.wrap===entry.target);
   clearTimeout(s.mountTimer);
-  if(entry.isIntersecting&&!s.mounted)s.mountTimer=setTimeout(()=>mount(s),95)
+  s.near=entry.isIntersecting;
+  if(!s.g){
+   clearTimeout(s.releaseTimer);
+   if(!s.near)s.releaseTimer=setTimeout(releaseClips,4500);
+   else if(!conserve())s.demo?.restore?.()
+  }
+  if(!s.near||(!scrollY&&(!location.hash||location.hash==='#home')))continue;
+  s.mountTimer=setTimeout(()=>{
+   if(!s.g)prime(s.i||1);
+   if(!s.mounted)mount(s)
+  },60)
  }
-},{rootMargin:'560px 0px'});
+},{rootMargin:'0px 0px 820px'});
+// On short layouts the first illustration may already be within the
+// look-ahead distance at page load. Keep the opening's network budget.
+function beginReading(){
+ if(scrollY<32)return;
+ window.removeEventListener('scroll',beginReading);
+ const s=book[0];
+ if(s.near&&!s.mounted&&s.wrap.getBoundingClientRect().bottom>0){
+  prime(1);s.mountTimer=setTimeout(()=>{if(s.near)mount(s)},60)
+ }
+}
+window.addEventListener('scroll',beginReading,{passive:true});
 
 // Wide views hold the illustration and description side by side. On phones the
 // descriptions stay in normal reading order and pass under the pinned model.
@@ -404,11 +508,11 @@ function jump(s,k){
  if(focused===document.activeElement)focused.focus({preventScroll:true});
  dirty=true;wake()
 }
-function syncPosition(s,delta){
+// Take one snapshot before changing any tab, sticky content or canvas.
+function position(s){
  const area=s.wrap.getBoundingClientRect();
  if(area.bottom<=0||area.top>innerHeight+16){
-  if(s.visible){s.demo?.pause?.();s.last=0}
-  s.visible=false;return
+  return null
  }
  let k=s.i;
  if(s.mode==='pin'||s.mode==='compact'){
@@ -418,11 +522,17 @@ function syncPosition(s,delta){
   const at=s.below+Math.min(110,(innerHeight-s.below)*.25);
   k=Math.max(0,s.articles.findLastIndex(a=>a.getBoundingClientRect().top<=at))
  }
- if(k!==s.i)select(s,k);
- if(!s.mounted)mount(s);
  const rect=s.viewport.getBoundingClientRect();
  const visibleHeight=Math.min(innerHeight,rect.bottom)-Math.max(s.top,rect.top);
  const on=visibleHeight>Math.min(95,rect.height*.23);
+ return {k,on}
+}
+function syncPosition(s,pos,delta){
+ const on=pos?.on||false,was=s.visible;
+ if(pos){
+  if(pos.k!==s.i)select(s,pos.k);
+  if(!s.mounted)mount(s)
+ }
  if(on&&s.rest){
   s.travel+=Math.abs(delta);
   if(!s.visible||s.travel>=72){
@@ -433,7 +543,8 @@ function syncPosition(s,delta){
  if(on&&s.visible&&Math.abs(delta)<innerHeight*.65&&auto(s)){
   s.boost=clamp((s.boost||0)+Math.abs(delta)/s.step,0,.42)
  }
- s.visible=on
+ s.visible=on;
+ if(was!==on)visibleDemo(s)
 }
 function wake(){
  clearTimeout(sleepTimer);sleepTimer=0;
@@ -442,7 +553,10 @@ function wake(){
 function suspend(){
  cancelAnimationFrame(ticking);ticking=0;
  clearTimeout(sleepTimer);sleepTimer=0;
- book.forEach(s=>{s.demo?.pause?.();s.last=0;s.grab=false})
+ book.forEach(s=>{
+  s.demo?.pause?.();s.demo?.setVisible?.(false);s.face?.prepare?.(false);
+  s.last=0;s.grab=false;s.visible=false
+ })
 }
 function resume(){inBackground=false;dirty=true;wake()}
 window.addEventListener('blur',()=>{inBackground=true;suspend()});
@@ -455,7 +569,8 @@ function tick(now){
  if(dirty){
   dirty=false;
   const delta=scrollY-prevY;prevY=scrollY;
-  for(const s of book)syncPosition(s,delta)
+  const positions=book.map(position);
+  book.forEach((s,i)=>syncPosition(s,positions[i],delta))
  }
  if(document.hidden||inBackground||document.querySelector('dialog[open]')||document.fullscreenElement){
   suspend();return
@@ -464,7 +579,9 @@ function tick(now){
  for(const s of book){
   if(!s.visible||!s.demo||!auto(s))continue;
   // Outside a gesture keep one demonstration active, then let the page go idle.
-  const frame=s.g?(now<scrollUntil?56:40):s.i===0?85:55;
+  // Network time is not part of the demonstration's play-through.
+  if(s.demo.waiting?.()){s.last=0;next=Math.min(next,80);continue}
+  const frame=s.g?clamp((s.cost||0)*2.4,32,65):s.i===0?80:40;
   const age=now-s.last;
   if(s.last&&age<frame){next=Math.min(next,frame-age);continue}
   const dt=clamp(s.last?age:34,1,145);s.last=now;
@@ -481,21 +598,34 @@ function tick(now){
    const period=limit;
    s.phase=(s.phase+dt/period+delta*(s.g===1?.34:.56))%1;
    const t=(s.phase+.075)%1;
-   s.demo.showProgress(s.g===1?1-Math.abs(1-2*t):t)
+   const start=performance.now();
+   s.demo.showProgress(s.g===1?1-Math.abs(1-2*t):t);
+   s.demo.flushFrame?.();
+   s.cost=.75*(s.cost||0)+.25*(performance.now()-start)
   }
  }
- if(!ticking&&Number.isFinite(next))sleepTimer=setTimeout(wake,Math.max(6,next-10));
+ if(!ticking&&Number.isFinite(next)){
+  const remaining=next-(performance.now()-now);
+  if(remaining<=34)wake();
+  else sleepTimer=setTimeout(wake,remaining-15)
+ }
 }
 function render(){trees().forEach(paint);measure()}
 window.addEventListener('scroll',()=>{scrollUntil=performance.now()+135;dirty=true;wake()},{passive:true});
-window.addEventListener('resize',layout);
+// Mobile address-bar animation fires many height-only resize events.
+let screenWidth=innerWidth,settle=0;
+window.addEventListener('resize',()=>{
+ clearTimeout(settle);
+ if(innerWidth!==screenWidth){screenWidth=innerWidth;layout()}
+ else settle=setTimeout(layout,115)
+});
 document.fonts.ready.then(layout);
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden)suspend();
  else if(document.hasFocus())resume()
 });
-document.addEventListener('fullscreenchange',wake);
-document.querySelectorAll('dialog').forEach(d=>d.addEventListener('close',wake));
+document.addEventListener('fullscreenchange',()=>{dirty=true;wake()});
+document.querySelectorAll('dialog').forEach(d=>d.addEventListener('close',()=>{dirty=true;wake()}));
 reduced.addEventListener('change',()=>{book.forEach(s=>s.optIn=false);render()});
 document.addEventListener('survey-lang',render);
 render();

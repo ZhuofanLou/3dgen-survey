@@ -52,8 +52,8 @@
           '<div class="cmp-pick cmp-target"><select class="cmp-select"></select>'+icon('arrow')+'</div>'+
         '</div>'+
         '<div class="cmp-stage">'+
-          '<img loading="lazy" class="cmp-img cmp-b" draggable="false" decoding="async" alt="">'+
-          '<img loading="lazy" class="cmp-img cmp-a" draggable="false" decoding="async" alt="">'+
+          '<div class="cmp-layer"><img loading="lazy" class="cmp-img cmp-b" draggable="false" decoding="async" alt=""></div>'+
+          '<div class="cmp-layer"><img loading="lazy" class="cmp-img cmp-a" draggable="false" decoding="async" alt=""></div>'+
           '<img loading="lazy" class="cmp-img cmp-input" draggable="false" decoding="async" alt="" hidden>'+
           '<div class="cmp-rule" aria-hidden="true"><span>'+icon('handle')+'</span></div>'+
           '<input class="cmp-split" type="range" min="0" max="100" step="0.1" value="50">'+
@@ -77,13 +77,41 @@
 
   const selector=find('.cmp-select'),target=find('.cmp-target select'), range=find('.cmp-split'), stage=find('.cmp-stage');
   const leftImage=find('.cmp-a'), rightImage=find('.cmp-b'), inputImage=find('.cmp-input');
+  const rule=find('.cmp-rule');
+  // Decode only the requested pair in advance. Keep a small working set,
+  // not all six models, both viewpoints, and every object.
+  const images=new Map();
+  function prepare(...urls){
+    if(document.hidden||navigator.connection?.saveData||/2g/.test(navigator.connection?.effectiveType||''))return;
+    for(const src of urls){
+      if(!src||images.has(src))continue;
+      const img=new Image();img.decoding='async';img.fetchPriority='low';
+      images.set(src,img);img.src=src;
+      img.decode?.().catch(()=>images.delete(src));
+      if(images.size>4)images.delete(images.keys().next().value);
+    }
+  }
+  function intent(b,fn){
+    b.addEventListener('pointerenter',fn,{passive:true});
+    b.addEventListener('focus',fn);
+  }
   const thumbs=cases.map(c=>{
     const button=document.createElement('button');
     button.type='button';
     button.className='cmp-case';
     button.dataset.case=c.id;
     button.innerHTML='<img loading="lazy" alt="" width="64" height="64"><span></span>';
-    button.querySelector('img').src=c.reference;
+    button.querySelector('img').src='assets/static/'+c.id+'-thumb.webp';
+    intent(button,()=>{
+      if(c===item)return;
+      const alt=second&&c.inspectReference;
+      const src=id=>{
+        if(id==='REF')return alt||c.reference;
+        const entry=c.models.find(m=>m.id===id);
+        return alt?entry.inspectSrc:entry.src
+      };
+      prepare(src(lhs),src(rhs))
+    });
     button.addEventListener('click',()=>{
       if(item===c)return;
       item=c;
@@ -100,6 +128,7 @@
     button.dataset.id=m.id;
     button.innerHTML='<span class="cmp-model"><i></i><span><em></em><small></small></span></span>'+
       '<span class="cmp-score"><b></b><i></i></span>'.repeat(2);
+    intent(button,()=>prepare(picture(m.id)));
     button.addEventListener('click',()=>pickRight(m.id));
     find('.cmp-list').append(button);
     return button;
@@ -178,9 +207,15 @@
   }
   function setSplit(value){
     split=Math.max(0,Math.min(100,value));
-    range.value=split;
-    stage.style.setProperty('--cmp-split',split+'%');
-    range.setAttribute('aria-valuetext',name(lhs)+' '+Math.round(split)+'%, '+name(rhs)+' '+Math.round(100-split)+'%');
+    const x=+split.toFixed(1);
+    if(+range.value!==x)range.value=x;
+    rule.style.setProperty('--cmp-split',x+'%');
+    if(mode==='split'){
+      rightImage.parentNode.style.clipPath='inset(0 0 0 '+x+'%)';
+      leftImage.parentNode.style.clipPath='inset(0 '+(100-x)+'% 0 0)';
+    }
+    const label=name(lhs)+' '+Math.round(x)+'%, '+name(rhs)+' '+Math.round(100-x)+'%';
+    if(range.getAttribute('aria-valuetext')!==label)range.setAttribute('aria-valuetext',label);
   }
   function showMode(){
     const both=mode==='split', paired=mode==='pair';
@@ -198,8 +233,7 @@
     text(toggle.querySelector('span'),t('Backdrop','原底色'));
     toggle.title=mode==='input'?t('Unmodified input image','原始输入图'):raw?t('Isolate the shapes on a dark background','在暗色背景中查看模型'):t('View the original renders with white backgrounds','查看白色背景的原始渲染图');
     label(toggle,toggle.title);
-    rightImage.style.clipPath=both?'inset(0 0 0 var(--cmp-split))':'none';
-    leftImage.style.clipPath=both?'inset(0 calc(100% - var(--cmp-split)) 0 0)':'none';
+    if(!both)rightImage.parentNode.style.clipPath=leftImage.parentNode.style.clipPath='none';
     const captions={
       input:t('Input','输入图'),left:t('Left','左图'),split:t('Split','滑动'),pair:t('Pair','并排'),right:t('Right','右图')
     };
@@ -255,6 +289,12 @@
     showMode(); scores(); setSource();
   }
 
+  for(const b of all('[data-view]'))intent(b,()=>{
+    if(second===(b.dataset.view==='inspect'))return;
+    const other=id=>id==='REF'?(second?item.reference:item.inspectReference):(second?model(id).src:model(id).inspectSrc);
+    prepare(other(lhs),other(rhs))
+  });
+  intent(find('[data-mode="input"]'),()=>prepare(item.input));
   target.addEventListener('change',()=>pickRight(target.value));
   find('.cmp-link').addEventListener('click',e=>{
     if(!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey)document.dispatchEvent(new CustomEvent('survey-motion',{detail:e.currentTarget.dataset.route}));
@@ -302,7 +342,13 @@
   function stopPreview(){
     touched=true;cancelAnimationFrame(anim);anim=0;
   }
+  function preview(){
+    if(anim||!entered||touched||document.hidden||mode!=='split'||reduced.matches)return;
+    if([leftImage,rightImage].every(img=>img.complete&&img.naturalWidth))anim=requestAnimationFrame(sweep);
+  }
+  for(const img of [leftImage,rightImage])img.addEventListener('load',preview);
   function sweep(time){
+    anim=0;
     if(touched||document.hidden||!entered||reduced.matches||mode!=='split')return;
     if(!when)when=time;
     const f=Math.min((time-when)/4290,1);
@@ -313,11 +359,13 @@
   for(const ev of ['pointerdown','keydown','input','click'])root.addEventListener(ev,stopPreview,{capture:true,once:true,passive:true});
   new IntersectionObserver(([entry])=>{
     entered=entry.intersectionRatio>=.35;
+    stage.classList.toggle('in-view',entered);
     if(!entered){
       cancelAnimationFrame(anim);anim=0;when=0;
       if(!touched&&mode==='split')setSplit(50)
-    }else if(!touched&&!reduced.matches){cancelAnimationFrame(anim);anim=requestAnimationFrame(sweep)}
+    }else preview()
   },{threshold:[0,.35]}).observe(stage);
+  document.addEventListener('visibilitychange',preview);
   document.addEventListener('survey-lang',render);
   render();
 })();

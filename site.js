@@ -51,20 +51,41 @@ $('#nav-toggle').onclick=()=>toggleNav(!header.classList.contains('open'));
 document.addEventListener('click',e=>{if(header.classList.contains('open')&&!e.composedPath().includes($('#nav-toggle')))toggleNav(false)});
 window.addEventListener('keydown',e=>{if(e.key==='Escape')toggleNav(false)});
 const links=all('#menu a'),sections=links.map(el=>$(el.hash));
-let queued=false,activeLink=-1;
+// Long fragment jumps should not start every demonstration en route.
+// Leave navigation, focus, history and the URL to the browser.
+let smoothTimer;
+function directJump(target){
+ if(!target||Math.abs(target.getBoundingClientRect().top)<innerHeight*1.8)return;
+ html.style.scrollBehavior='auto';
+ clearTimeout(smoothTimer);
+ smoothTimer=setTimeout(()=>html.style.removeProperty('scroll-behavior'),180)
+}
+document.addEventListener('click',e=>{
+ const link=e.target.closest('a[href^="#"]');
+ if(link&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey)directJump(document.getElementById(link.hash.slice(1)))
+},true);
+const progressBar=$('.progress');
+let queued=false,activeLink=-1,sectionTops=null,scrollRange=1;
 function onScroll(){
  queued=false;
- const f=scrollY/Math.max(1,html.scrollHeight-innerHeight);
- const idx=f>.998?links.length-1:Math.max(0,sections.findLastIndex(s=>s.getBoundingClientRect().top<Math.max(110,innerHeight*.3)));
+ if(!sectionTops){
+  sectionTops=sections.map(s=>s.getBoundingClientRect().top+scrollY);
+  scrollRange=Math.max(1,html.scrollHeight-innerHeight)
+ }
+ const f=scrollY/scrollRange;
+ const idx=f>.998?links.length-1:Math.max(0,sectionTops.findLastIndex(y=>y<scrollY+Math.max(110,innerHeight*.3)));
  header.classList.toggle('scrolled',scrollY>25);
- $('.progress').style.transform='scaleX('+Math.min(1,f)+')';
+ progressBar.style.transform='scaleX('+Math.min(1,f)+')';
  if(idx!==activeLink){
   (links[activeLink]||links[0]).removeAttribute('aria-current');
   links[idx].setAttribute('aria-current','location');activeLink=idx;
  }
 }
 function schedule(){if(!queued){queued=true;requestAnimationFrame(onScroll)}}
-addEventListener('scroll',schedule,{passive:true});addEventListener('resize',schedule);onScroll();
+function updateOffsets(){sectionTops=null;schedule()}
+const sectionSizes=new ResizeObserver(updateOffsets);
+for(const section of [...sections,document.body])sectionSizes.observe(section);
+addEventListener('scroll',schedule,{passive:true});addEventListener('resize',updateOffsets);onScroll();
 const cover=$('#cover'), coverControl=$('#cover-control'), movie=$('#movie');
 // The PDF outline sets the page destinations. Counts use unique records per chapter.
 const topicsBySection={
@@ -381,7 +402,9 @@ function openStudioFor(i){
  if(selected)return;
  inspect(3,[0,1,1,2,3,2,2][i]??2,i===2)
 }
-$('#into-studio').onclick=()=>{if(current) location.hash=current===1?'avatars':'scenes';else openStudioFor(chapterAt(cover.currentTime))};
+$('#into-studio').onclick=()=>{if(current){
+ const id=current===1?'avatars':'scenes';directJump($('#'+id));location.hash=id
+}else openStudioFor(chapterAt(cover.currentTime))};
 $('.match-3d').onclick=()=>inspect(3,[0,1,1,2,3,2,2][chapterAt(movie.currentTime)],chapterAt(movie.currentTime)===2);
 
 function seekCover(t){
@@ -478,8 +501,22 @@ expand.onclick=async()=>{
 };
 document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement!==cover&&cover.controls){cover.controls=false;cover.muted=true;allowCover=!cover.paused;syncCover()}});
 document.addEventListener('visibilitychange',syncCover);
-const coverWatcher=new IntersectionObserver(([entry])=>{coverInView=entry.isIntersecting;syncCover()});
-coverWatcher.observe(home);
+// The fixed header can leave a thin strip of the hero intersecting
+// above Guide. Do not start a full download underneath the header.
+const coverWatcher=new IntersectionObserver(entries=>{
+ const e=entries.at(-1);
+ coverInView=e.isIntersecting&&e.intersectionRatio>=.13;
+ syncCover()
+},{threshold:[0,.13]});
+if(coverInView)coverWatcher.observe(home);
+else{
+ // Let native fragment navigation settle before observing the hero.
+ html.style.scrollBehavior='auto';
+ requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  html.style.removeProperty('scroll-behavior');
+  coverWatcher.observe(home)
+ }))
+}
 function slide(n,fromPlayer=false){
  carousel=(n+4)%4;
  current=Math.max(0,carousel-1);
@@ -527,7 +564,7 @@ $('.byline').innerHTML=names.join('');
 function watchPosition(){
  const player=$('.film-player').getBoundingClientRect(), intro=$('#film .film-selector').getBoundingClientRect(), nav=header.offsetHeight;
  const y=player.bottom-intro.top+nav+105<=innerHeight?intro.top-nav-22:player.top-nav-Math.max(8,(innerHeight-nav-player.height)/2);
- window.scrollBy({top:y,behavior:motionOK?'smooth':'instant'})
+ window.scrollBy({top:y,behavior:motionOK&&Math.abs(y)<innerHeight*1.8?'smooth':'instant'})
 }
 function playFilm(){
  const p=movie.play();
@@ -601,28 +638,36 @@ const studioPapers=[
  [['6.1',17],['6.2',18],['6.2',18],['6.4',19]]
 ];
 const carShown=()=>asset===3;
-// Only the studio needs Three. Keep controls usable during the network round trip.
-let loaded=false,live,loadingThree=false,studioTimer=0;
+// Download the renderer, geometry and maps in parallel. Create the
+// graphics context only on approach, or when a reader asks to inspect.
+let loaded=false,live,loadingThree=false,studioTimer=0,warmTimer=0,viewerWanted=false;
 const pipeline=$('#pipeline'),surface=$('#pipeline .view');
-function startViewer(){
- clearTimeout(studioTimer);
+function prepareViewer(){
+ clearTimeout(warmTimer);
  pipeline.classList.add('nearby');
+ if(carShown()&&!carView)window.preloadCarView?.();
+ if(loadingThree||window.THREE)return;
+ loadingThree=true;
+ const script=document.createElement('script');
+ script.src='assets/vendor/three.min.js';
+ script.onload=()=>{
+  if(!window.THREE)return script.onerror();
+  loadingThree=false;
+  if(viewerWanted)startViewer()
+ };
+ script.onerror=()=>{
+  loadingThree=false;surface.removeAttribute('aria-busy');script.remove();
+  if(viewerWanted&&!carView&&carShown())carView=window.createCarView(host)
+ };
+ document.head.append(script)
+}
+function startViewer(){
+ clearTimeout(studioTimer);viewerWanted=true;
  if(!window.THREE){
-  if(loadingThree)return;
   surface.setAttribute('aria-busy','true');
-  loadingThree=true;
-  const script=document.createElement('script');
-  script.src='assets/vendor/three.min.js';
-  script.onload=()=>{
-   loadingThree=false;surface.removeAttribute('aria-busy');
-   if(window.THREE)startViewer();else script.onerror()
-  };
-  script.onerror=()=>{
-   loadingThree=false;surface.removeAttribute('aria-busy');script.remove();
-   if(!carView&&carShown())carView=window.createCarView(host)
-  };
-  document.head.append(script);return
+  prepareViewer();return
  }
+ surface.removeAttribute('aria-busy');
  loaded=true;
  if(carShown()){
   if(view)view.pause(true);
@@ -645,11 +690,27 @@ function startViewer(){
  }
  shownStage=stage;shownAsset=asset
 }
+const economize=()=>navigator.connection?.saveData||/2g/.test(navigator.connection?.effectiveType||'');
+const approaching=new IntersectionObserver(entries=>{
+ clearTimeout(warmTimer);
+ if(entries.at(-1).isIntersecting&&!loaded&&!economize()&&!document.hidden)
+  warmTimer=setTimeout(prepareViewer,90)
+},{rootMargin:'0px 0px 1900px'});
+approaching.observe(pipeline);
 const lazyViewer=new IntersectionObserver(entries=>{
  clearTimeout(studioTimer);
- if(entries.at(-1).isIntersecting&&!loaded)studioTimer=setTimeout(startViewer,150)
-},{rootMargin:'420px 0px'});
+ const near=entries.at(-1).isIntersecting;
+ if(near&&!loaded)studioTimer=setTimeout(startViewer,35);
+ if(!near&&!loaded){viewerWanted=false;surface.removeAttribute('aria-busy')}
+},{rootMargin:'0px 0px 660px'});
 lazyViewer.observe(pipeline);
+for(const type of ['pointerover','focusin','pointerdown']){
+ document.addEventListener(type,e=>{
+  if(loaded||loadingThree||window.THREE||economize())return;
+  if(e.target.closest('a[href="#pipeline"],.match-3d,#objects [data-inspect]')||
+     (!current&&e.target.closest('#into-studio')))prepareViewer()
+ },{passive:true})
+}
 pipeline.addEventListener('pointerdown',()=>{if(!loaded)startViewer()},{passive:true});
 pipeline.addEventListener('focusin',()=>{if(!loaded)startViewer()});
 function buttonLabel(el,v){el.setAttribute('aria-label',v);el.title=v}
@@ -763,7 +824,7 @@ function inspect(j,s=2,unfold=false){
  asset=j;stage=s;paused=!motionOK;movie.pause();drawStage(true);
  if(!loaded)startViewer();
  if(unfold&&$('#isolate')){$('#isolate').value=100;$('#isolate').dispatchEvent(new Event('input'))}
- location.hash='pipeline'
+ directJump(pipeline);location.hash='pipeline'
 }
 
 window.addEventListener('blur',()=>{

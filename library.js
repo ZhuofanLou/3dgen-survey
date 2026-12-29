@@ -473,8 +473,10 @@
       savedOnly = Boolean(saved);
       applyFilters();
       sec.select.focus({preventScroll:true});
-      document.getElementById('library').scrollIntoView({
-        block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+      const library=document.getElementById('library');
+      const nearby=Math.abs(library.getBoundingClientRect().top)<innerHeight*1.8;
+      library.scrollIntoView({
+        block: 'start', behavior: nearby&&!matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant'
       });
     };
     query.addEventListener('input', applyFilters);

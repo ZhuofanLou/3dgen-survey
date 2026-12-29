@@ -15,39 +15,104 @@ function load(name){
  if(!promises.has(name)){
   promises.set(name,new Promise((resolve,reject)=>{
    const s=document.createElement('script');
-   s.onload=()=>resolve();s.onerror=()=>reject(Error('Asset unavailable'));s.src=url(name);document.head.append(s)
+   s.onload=()=>{s.remove();resolve()};
+   s.onerror=()=>{s.remove();promises.delete(name);reject(Error('Asset unavailable'))};
+   s.src=url(name);document.head.append(s)
   }))
  }
  return promises.get(name)
 }
-async function decode(T){
- await Promise.all([load('vehicle.js'),load('surfaces.js')]);
+const yieldTask=()=>g.scheduler?.yield?.()||new Promise(resolve=>setTimeout(resolve,0));
+async function packedGeometry(){
+ const response=await fetch(url('vehicle.bin'));
+ if(!response.ok||!response.body)throw Error('Vehicle pack unavailable');
+ const stream=response.body.pipeThrough(new DecompressionStream('gzip'));
+ const bytes=new Uint8Array(await new Response(stream).arrayBuffer());
+ const start=4+new DataView(bytes.buffer).getUint32(0,true);
+ const meta=JSON.parse(new TextDecoder().decode(bytes.subarray(4,start)));
+ const data=new ArrayBuffer(bytes.length-start),out=new Uint16Array(data);
+ let cursor=start,pos=0,budget=performance.now();
+ for(const [part,mat,grid,count,n] of meta){
+  for(const [stride,num] of [[8,count],[1,n]]){
+   for(let k=0;k<stride;k++){
+    let prev=0;
+    for(let i=0;i<num;i++){
+     const z=bytes[cursor+i]|(bytes[cursor+i+num]<<8);
+     const dest=pos+i*stride+k;
+     if(stride===1&&z<8){
+      if(z>=i)throw Error('Invalid index reference');
+      out[dest]=out[dest-z-1]
+     }else{
+      const d=stride===1?z-8:z;
+      prev=(prev+((d>>>1)^-(d&1)))&65535;
+      out[dest]=prev
+     }
+    }
+    cursor+=num*2;
+    if(performance.now()-budget>5){await yieldTask();budget=performance.now()}
+   }
+   pos+=num*stride
+  }
+ }
+ if(cursor!==bytes.length)throw Error('Unexpected vehicle size');
+ return {meta,data}
+}
+async function geometry(){
+ // Older deployments and file:// previews retain the original script path.
+ if(dir.protocol!=='file:'&&g.fetch){
+  try{return await packedGeometry()}catch{}
+ }
+ await load('vehicle.js');
  const [meta,payload]=g.coachwork;
  let bytes;
  if(Uint8Array.fromBase64)bytes=Uint8Array.fromBase64(payload);
  else{
   const raw=atob(payload);
   bytes=new Uint8Array(raw.length);
-  for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i)
+  for(let i=0;i<raw.length;i++){
+   bytes[i]=raw.charCodeAt(i);
+   if((i&524287)===524287)await yieldTask()
+  }
  }
  const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
- const [data,...maps]=await Promise.all([new Response(stream).arrayBuffer(),...g.coachcoat.map(u=>new T.TextureLoader().loadAsync(u))]);
+ return {meta,data:await new Response(stream).arrayBuffer()}
+}
+async function surfaces(){
+ await load('surfaces.js');
+ return Promise.all(g.coachcoat.map(async src=>{
+  const img=new Image();img.decoding='async';
+  if(img.decode){img.src=src;await img.decode()}
+  else await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=src});
+  return img
+ }))
+}
+// Start loading before THREE arrives. Both the warm-up and the live viewer
+// share one request per asset. Failed requests can be retried on entry.
+let prepared,still,requestedStill=false;
+function prepare(){
+ if(!prepared)prepared=Promise.all([geometry(),surfaces()]).catch(e=>{prepared=null;throw e});
+ return prepared
+}
+g.preloadCarView=function(){
+ if(!requestedStill){
+  requestedStill=true;still=new Image();still.decoding='async';
+  still.onerror=()=>{still=null};still.src=url('452.webp')
+ }
+ return g.DecompressionStream?prepare().then(()=>true,()=>false):Promise.resolve(false)
+};
+async function decode(T){
+ const [{meta,data},images]=await prepare();
+ const maps=images.map(img=>{const tex=new T.Texture(img);tex.needsUpdate=true;return tex});
  const blocks=[];let at=0;
  for(const [part,mat,grid,count,n] of meta){
-  const src=new Int16Array(data,at,count*8);at+=count*16;
+  // Keep the export's interleaved 16-bit vertices on the GPU. The shader
+  // applies the original scale factors, including for the UV animation.
+  const src=new T.InterleavedBuffer(new Int16Array(data,at,count*8),8);at+=count*16;
   const idx=new Uint16Array(data,at,n);at+=n*2;
-  const p=new Float32Array(count*3),no=new Float32Array(count*3),uv=new Float32Array(count*2);
-  for(let i=0;i<count;i++){
-   for(let j=0;j<3;j++){
-    p[3*i+j]=src[8*i+j]/12000;
-    no[3*i+j]=src[8*i+j+3]/24000
-   }
-   uv[i*2]=src[i*8+6]/60000+.5;uv[i*2+1]=src[i*8+7]/60000+.5
-  }
   const geo=new T.BufferGeometry();
-  geo.setAttribute('position',new T.BufferAttribute(p,3));
-  geo.setAttribute('normal',new T.BufferAttribute(no,3));
-  geo.setAttribute('uv',new T.BufferAttribute(uv,2));
+  geo.setAttribute('position',new T.InterleavedBufferAttribute(src,3,0));
+  geo.setAttribute('normal',new T.InterleavedBufferAttribute(src,3,3));
+  geo.setAttribute('uv',new T.InterleavedBufferAttribute(src,2,6));
   geo.setIndex(new T.BufferAttribute(idx,1));
   blocks.push({part,mat,grid,geo})
  }
@@ -60,13 +125,14 @@ const vertexShader=`
  varying vec3 pt,nn;
  varying vec2 st;
  void main(){
-  st=uv;
-  pt=(modelMatrix*vec4(position,1.)).xyz;
-  nn=normalize(mat3(modelMatrix)*normal);
+  st=uv/60000.+.5;
+  mat4 model=modelMatrix*instanceMatrix;
+  pt=(model*vec4(position/12000.,1.)).xyz;
+  nn=normalize(mat3(model)*(normal/24000.));
   if(gridType==1.){
-   vec3 flatPt=vec3((uv.x-.5)*5.36,.575+(uv.y-.5)*4.02,0.);
+   vec3 flatPt=vec3((st.x-.5)*5.36,.575+(st.y-.5)*4.02,0.);
    pt=mix(pt,flatPt,unfold);
-   pt.z+=sin(unfold*3.14159265)*(.12+.16*cos(uv.x*6.283));
+   pt.z+=sin(unfold*3.14159265)*(.12+.16*cos(st.x*6.283));
    nn=mix(nn,vec3(0.,0.,1.),unfold);
   }
   gl_Position=projectionMatrix*viewMatrix*vec4(pt,1.);
@@ -184,25 +250,28 @@ function build(T,renderer,scene,maps,blocks){
  maps.forEach(m=>m.anisotropy=Math.min(6,renderer.capabilities.getMaxAnisotropy()));
  const stage={value:2},layer={value:0},unfold={value:0};
  const runningGear=new T.Group();scene.add(runningGear);
- const wheels=[];
+ // A single instanced shader covers both single panels and four identical
+ // corners. Only the hub transforms change when the wheels turn or separate.
+ const wheels=[],parts=Array.from({length:6},()=>[]),materials=new Map();
  for(const sign of [-1,1])for(const front of [true,false]){
-  const spin=new T.Group(),axle=new T.Group(),groups=[];
-  axle.rotation.y=sign===1?0:Math.PI;axle.add(spin);runningGear.add(axle);
-  for(let j=0;j<6;j++){
-   const g=new T.Group();groups.push(g);(j===0?axle:spin).add(g)
-  }
-  wheels.push({sign,front,axle,spin,groups})
+  const axle=new T.Group();axle.rotation.y=sign===1?0:Math.PI;runningGear.add(axle);
+  wheels.push({sign,front,axle})
  }
  for(const {part,grid,mat,geo} of blocks){
-  const [r,g,b,m,q,l]=palette[mat];
-  const material=new T.ShaderMaterial({
-   vertexShader,fragmentShader,side:T.DoubleSide,extensions:{derivatives:true},
-   uniforms:{paint,roughness,grain,stage,layer,unfold,color:{value:new T.Vector3(r,g,b)},metal:{value:m},blur:{value:q},glow:{value:l},kind:{value:mat},gridType:{value:grid}}
-  });
-  if(part<0){
-   const vehicle=new T.Mesh(geo,material);vehicle.frustumCulled=false;
-   (grid===1?scene:runningGear).add(vehicle)
-  }else wheels.forEach(o=>o.groups[part].add(new T.Mesh(geo,material)))
+  const key=mat+':'+grid;
+  if(!materials.has(key)){
+   const [r,g,b,m,q,l]=palette[mat];
+   materials.set(key,new T.ShaderMaterial({
+    vertexShader,fragmentShader,side:T.DoubleSide,extensions:{derivatives:true},
+    uniforms:{paint,roughness,grain,stage,layer,unfold,color:{value:new T.Vector3(r,g,b)},metal:{value:m},blur:{value:q},glow:{value:l},kind:{value:mat},gridType:{value:grid}}
+   }))
+  }
+  const mesh=new T.InstancedMesh(geo,materials.get(key),part<0?1:4);
+  // Bounds are in metres, not the encoded units stored in the buffer.
+  mesh.boundingSphere=new T.Sphere(new T.Vector3(0,.55,0),4);
+  mesh.matrixAutoUpdate=false;
+  if(part>=0){parts[part].push(mesh);mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)}
+  (grid===1?scene:runningGear).add(mesh)
  }
  const floor=new T.Mesh(new T.PlaneGeometry(9,9),new T.ShaderMaterial({
   transparent:true,depthWrite:false,extensions:{derivatives:true},uniforms:{spread:{value:0}},
@@ -246,19 +315,32 @@ function build(T,renderer,scene,maps,blocks){
   const axis=new T.BufferGeometry().setFromPoints([new T.Vector3(-1.91,0,0),new T.Vector3(1.36,0,0)]);
   const axisLine=new T.Line(axis,pinMaterial);axisLine.computeLineDistances();wh.axle.add(axisLine);wh.line=axisLine;
  }
+ const offsets=[-.42,-.42,0,.26,.523,.816],local=new T.Matrix4(),spin=new T.Matrix4();
+ let lastSpread,lastRotation;
  function update(s,u,p,t,rotation,angle){
   stage.value=s;unfold.value=u;layer.value=p;
   runningGear.position.y=-5*clamp(u*3)**1.2;
   runningGear.visible=u<.29;
   floor.material.uniforms.spread.value=t;
-  lamps.forEach(({light,tail})=>light.material.opacity=(s>=2&&p===0 ? .64 : 0)*clamp(.5+(tail?-.86:.86)*Math.cos(angle)));
-  for(const {axle,spin,groups,front,sign,line} of wheels){
-   axle.position.set(sign*((front ? .875 : .92)+t*(front ? 1.02 : .87)),.386+.13*t,front ? 1.52 : -1.46);
-   spin.rotation.x=sign*rotation;
-   const offsets=[-.42,-.42,0,.26,.523,.816];
-   groups.forEach((part,j)=>part.position.x=t*offsets[j]);
-   line.visible=t>.28;
+  const face=Math.cos(angle);
+  for(const {light,tail} of lamps){
+   light.visible=s>=2&&p===0;
+   light.material.opacity=.64*clamp(.5+(tail?-.86:.86)*face)
   }
+  if(t===lastSpread&&rotation===lastRotation)return;
+  lastSpread=t;lastRotation=rotation;
+  for(let i=0;i<wheels.length;i++){
+   const {axle,front,sign,line}=wheels[i];
+   axle.position.set(sign*((front ? .875 : .92)+t*(front ? 1.02 : .87)),.386+.13*t,front ? 1.52 : -1.46);
+   axle.updateMatrix();line.visible=t>.28;
+   spin.makeRotationX(sign*rotation);
+   for(let j=0;j<parts.length;j++){
+    local.copy(axle.matrix);if(j!==0)local.multiply(spin);
+    local.elements[12]+=sign*t*offsets[j];
+    for(const mesh of parts[j])mesh.setMatrixAt(i,local)
+   }
+  }
+  for(const group of parts)for(const mesh of group)mesh.instanceMatrix.needsUpdate=true
  }
  // Fit a perspective frustum to a sparse set of actual body vertices and the wheel envelopes.
  // Offsetting the look-at target removes the usual close-up clipping at 3/4 views.
@@ -266,7 +348,7 @@ function build(T,renderer,scene,maps,blocks){
  for(const b of blocks){
   if(b.part>=0)continue;
   const p=b.geo.attributes.position.array;
-  for(let i=0;i<p.length;i+=147)hull.push(p[i],p[i+1],p[i+2],0,0);
+  for(let i=0;i<p.length;i+=49*8)hull.push(p[i]/12000,p[i+1]/12000,p[i+2]/12000,0,0);
  }
  for(const sign of [-1,1])for(const front of [true,false]){
   const dx=front ? 1.02 : .87;
@@ -300,6 +382,7 @@ function build(T,renderer,scene,maps,blocks){
  function dispose(){
   const drop=new Set([haloMap,...maps]);
   scene.traverse(mesh=>{
+   if(mesh.isInstancedMesh)drop.add(mesh);
    if(mesh.material&&!mesh.isSprite)drop.add(mesh.geometry);
    if(mesh.material)drop.add(mesh.material)
   });
@@ -309,7 +392,9 @@ function build(T,renderer,scene,maps,blocks){
 }
 g.createCarView=function(host){
  const T=g.THREE,canvas=document.createElement('canvas');
- const front=document.createElement('img');
+ const front=still||document.createElement('img');
+ if(still){front.onerror=null;front.dataset.photo='452';still=null}
+ requestedStill=true;front.decoding='async';
  const initial=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const css='width:100%;height:100%;display:block;object-fit:contain;';
  canvas.style.cssText=css+'cursor:grab;touch-action:pan-y;outline-offset:-4px;';
@@ -317,7 +402,7 @@ g.createCarView=function(host){
  front.alt='';front.draggable=false;
  let s=2,u=0,channel=0,t=0,hold=false,auto=0,wheel=2.5,theta=0,phi=0,zoom=1;
  let camera,renderer,scene,rig,drag=null,ready=false,live=false,seen=true,gone=false,paused=initial;
- let dirty=true,request=0,width=0,height=0,previous=0,nextSpin=0,renderTime=0,lastReport=-1,orbit=0;
+ let dirty=true,request=0,wake=0,width=0,height=0,ratio=0,previous=0,nextSpin=0,renderTime=0,lastReport=-1,orbit=0;
  const event=(name,detail)=>host.dispatchEvent(new CustomEvent(name,{detail}));
  const fromFrame=()=>{
   const arr=samples[s];
@@ -338,7 +423,7 @@ g.createCarView=function(host){
   announce(false)
  }
  async function create(){
-  await Promise.resolve();
+  await yieldTask();
   if(gone||!T||!g.DecompressionStream){fallback();return}
   try{
    const context=canvas.getContext('webgl2',{antialias:true,alpha:true,powerPreference:'low-power'});
@@ -349,17 +434,21 @@ g.createCarView=function(host){
    const {maps,blocks}=await decode(T);
    if(gone||!renderer)return;
    rig=build(T,renderer,scene,maps,blocks);
-   front.replaceWith(canvas);measure();
-   announce(true)
+   // Keep the film still on screen while drivers link shaders in parallel.
+   if(renderer.compileAsync)await renderer.compileAsync(scene,camera);
+   if(gone||!renderer)return;
+   measure();announce(true)
   }catch(e){console.warn('Using the film stills for this preview.',e);fallback()}
  }
  function measure(){
   if(!host.isConnected||gone)return;
-  width=host.clientWidth;height=host.clientHeight;
-  if(renderer&&width&&height){
-   renderer.setPixelRatio(Math.min(Math.max(1.07,g.devicePixelRatio||1),1.85,Math.sqrt(1450000/(width*height))));
-   renderer.setSize(width,height,false);
-   camera.aspect=width/height;camera.updateProjectionMatrix()
+  const w=host.clientWidth,h=host.clientHeight;
+  const dpr=Math.min(Math.max(1.07,g.devicePixelRatio||1),1.85,Math.sqrt(1450000/(w*h)));
+  if(width===w&&height===h&&ratio===dpr)return;
+  width=w;height=h;
+  if(renderer&&w&&h){
+   ratio=dpr;renderer.setDrawingBufferSize(w,h,dpr);
+   camera.aspect=w/h;camera.updateProjectionMatrix()
   }
   invalidate()
  }
@@ -376,12 +465,13 @@ g.createCarView=function(host){
   const a=Math.atan2(Math.sin(base),Math.cos(base))*(1-ease),pitch=phi*(1-ease);
   rig.aim(camera,a,pitch,spread,ease,zoom);
   rig.update(s,unwrap,s===2?channel:0,spread,wheel,a);
-  renderer.render(scene,camera)
+  renderer.render(scene,camera);
+  if(front.isConnected)front.replaceWith(canvas)
  }
  function schedule(){
   if(!gone&&ready&&!request&&seen&&width&&height&&!document.hidden&&host.isConnected)request=requestAnimationFrame(tick)
  }
- function invalidate(){dirty=true;schedule()}
+ function invalidate(){if(wake){clearTimeout(wake);wake=0}dirty=true;schedule()}
  function tick(now){
   request=0;
   if(gone||document.hidden||!seen||!width||!height||!host.isConnected){previous=0;return}
@@ -394,7 +484,9 @@ g.createCarView=function(host){
    }
    dirty=false;render()
   }
-  if(animate)schedule()
+  if(animate&&now<nextSpin){
+   previous=0;wake=setTimeout(()=>{wake=0;schedule()},nextSpin-now)
+  }else if(animate)schedule()
  }
  function reset(){
   drag=null;zoom=1;orbit=0;nextSpin=0;auto=0;wheel=2.5;hold=false;
@@ -420,6 +512,7 @@ g.createCarView=function(host){
   theta=(Number(deg)||0)*radians;phi=(s===3?19:14)*radians;zoom=1;orbit=0;nextSpin=performance.now()+2300;invalidate()
  }
  function pause(state){
+  if(paused===!!state)return;
   paused=!!state;previous=0;invalidate()
  }
  function release(e){
@@ -450,7 +543,7 @@ g.createCarView=function(host){
  const ro=new ResizeObserver(measure);ro.observe(host);
  document.addEventListener('visibilitychange',invalidate);
  function destroy(){
-  gone=true;ro.disconnect();io.disconnect();cancelAnimationFrame(request);
+  gone=true;ro.disconnect();io.disconnect();cancelAnimationFrame(request);clearTimeout(wake);
   document.removeEventListener('visibilitychange',invalidate);
   if(rig)rig.dispose();if(renderer)renderer.dispose();
   canvas.remove();front.remove()

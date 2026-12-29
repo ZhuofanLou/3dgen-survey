@@ -41,37 +41,47 @@
   // The archived renderer expects column-major matrices in a shared display basis.
   const I=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
   function decode(s,type){
+   if(s instanceof type)return s;
+   if(Uint8Array.fromBase64)return new type(Uint8Array.fromBase64(s).buffer);
    const str=atob(s),b=new Uint8Array(str.length);for(let i=0;i<b.length;i++)b[i]=str.charCodeAt(i);return new type(b.buffer)
   }
-  function unpack(a){
-   const v=decode(a.v,Float32Array),f=decode(a.i,Uint16Array),T=a.t?decode(a.t,Float32Array):null;
-   const n=new Float32Array(v.length);
+  // Reuse decoded arrays and normals when revisiting a model. The CPU path
+  // shades the projected triangles itself and needs no vertex normals.
+  const meshes=new WeakMap();
+  function unpack(a,normals=true){
+   let p=meshes.get(a);
+   if(!p){
+    p={v:decode(a.v,Float32Array),f:decode(a.i,Uint16Array),T:a.t?decode(a.t,Float32Array):null,c:a.c};
+    meshes.set(a,p);
+   }
+   if(!normals||p.n)return p;
+   const {v,f}=p,n=new Float32Array(v.length);
    for(let k=0;k<f.length;k+=3){
     let a=3*f[k],b=3*f[k+1],c=3*f[k+2],x=v[b]-v[a],y=v[b+1]-v[a+1],z=v[b+2]-v[a+2],u=v[c]-v[a],w=v[c+1]-v[a+1],r=v[c+2]-v[a+2];
     let nx=y*r-z*w,ny=z*u-x*r,nz=x*w-y*u;
-    for(const j of [a,b,c]){n[j]+=nx;n[j+1]+=ny;n[j+2]+=nz}
+    n[a]+=nx;n[a+1]+=ny;n[a+2]+=nz;
+    n[b]+=nx;n[b+1]+=ny;n[b+2]+=nz;
+    n[c]+=nx;n[c+1]+=ny;n[c+2]+=nz;
    }
    for(let k=0;k<n.length;k+=3){let h=Math.hypot(n[k],n[k+1],n[k+2])||1;n[k]/=h;n[k+1]/=h;n[k+2]/=h}
-   return {v,f,n,T,c:a.c}
+   p.n=n;return p;
   }
   function view(){
    const a=Math.cos(yaw),b=Math.sin(yaw),d=Math.cos(pitch),e=Math.sin(pitch);
    return new Float32Array([a,-b*e,b*d,0,d,e,-b,-a*e,a*d])
   }
-  function viewport(canvas,limit){
-   let density=Math.min(Math.max(window.devicePixelRatio||1,1.3),limit),w=Math.max(1,Math.round(canvas.clientWidth*density)),h=Math.max(1,Math.round(canvas.clientHeight*density));
-   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
-   return [w,h]
-  }
-  // Use one orthographic scale for all four assemblies, throughout the motion.
-  function drawScale(w,h) {
+  // Read layout before writing canvas sizes or annotations. Only the frame
+  // number changes during playback, so the four views share one projection.
+  let projection=null;
+  function camera(){
+   if(projection&&projection.yaw===yaw&&projection.pitch===pitch&&projection.active===active)return projection;
    const B=view();
    let width=0, height=0;
    for(const {size:[x,y,z]} of Object.values(active)){
     width=Math.max(width,x*Math.abs(B[0])+z*Math.abs(B[6]));
     height=Math.max(height,x*Math.abs(B[1])+y*Math.abs(B[4])+z*Math.abs(B[7]));
    }
-   return Math.min(.92*w/width,.91*h/height)*zoom;
+   return projection={yaw,pitch,active,B,width,height};
   }
   function webgl(canvas,gl){
    const vert='#version 300 es\n'+
@@ -80,7 +90,7 @@
    'precision highp float;in vec3 p;in vec3 n;uniform vec3 C;out vec4 color;void main(){vec3 f=normalize(cross(dFdx(p),dFdy(p)));vec3 a=normalize(n);if(a.z<0.)a=-a;float d=dot(f,a);vec3 s=normalize(mix(f,a,.8*smoothstep(.87,.985,d)));vec3 l=normalize(vec3(-.60,.86,.52));vec3 b=normalize(vec3(.8,.1,.35));float t=.59+.52*max(dot(s,l),0.)+.18*max(dot(s,b),0.)+.08*s.y;vec3 h=normalize(l+vec3(0,0,1));float j=.18*pow(max(dot(s,h),0.),21.)+.055*pow(1.-clamp(s.z,0.,1.),3.);vec3 g=C*t+vec3(.025,.043,.055)+vec3(j);color=vec4(g,1.);}';
    const prog=gl.createProgram();
    for(const [kind,src] of [[gl.VERTEX_SHADER,vert],[gl.FRAGMENT_SHADER,frag]]){
-     const sh=gl.createShader(kind);gl.shaderSource(sh,src);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));gl.attachShader(prog,sh);gl.deleteShader(sh)
+     const sh=gl.createShader(kind);gl.shaderSource(sh,src);gl.compileShader(sh);gl.attachShader(prog,sh);gl.deleteShader(sh)
    }
    gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
    gl.useProgram(prog);gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
@@ -97,26 +107,35 @@
      return {vao,buffers,T:p.T,count:p.f.length,c:p.c}
     });
    }
-   function draw(asset,j){
-    const [w,h]=viewport(canvas,2),sz=drawScale(w,h);
+   function draw(asset,j,w,h,sz,B){
     gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-    gl.uniformMatrix3fv(uni.B,false,view());gl.uniform3fv(uni.O,asset.center);gl.uniform3f(uni.S,2*sz/w,2*sz/h,-.48/scale);
+    gl.uniformMatrix3fv(uni.B,false,B);gl.uniform3fv(uni.O,asset.center);gl.uniform3f(uni.S,2*sz/w,2*sz/h,-.48/scale);
     for(const p of packets){
 
-     gl.bindVertexArray(p.vao);gl.uniformMatrix4fv(uni.M,false,p.T?p.T.subarray(16*j,16*j+16):I);gl.uniform3fv(uni.C,palette[p.c]);gl.drawElements(gl.TRIANGLES,p.count,gl.UNSIGNED_SHORT,0)
+     gl.bindVertexArray(p.vao);gl.uniformMatrix4fv(uni.M,false,p.T||I,p.T?16*j:0,16);gl.uniform3fv(uni.C,palette[p.c]);gl.drawElements(gl.TRIANGLES,p.count,gl.UNSIGNED_SHORT,0)
     }
    }
-   return {load,draw}
+   return {load,draw,limit:2}
   }
   // Orthographic depth-buffer fallback for machines with WebGL disabled.
   function cpu(canvas){
 
-   let packets=[],ctx=canvas.getContext('2d');
-   return {load:a=>{packets=a.parts.map(unpack)},draw:(asset,j)=>{
-    const [w,h]=viewport(canvas,1.25),sz=drawScale(w,h),img=ctx.createImageData(w,h),zbuf=new Float32Array(w*h).fill(-Infinity),buf=img.data,O=asset.center,B=view();
+   let packets=[],img,zbuf;
+   const ctx=canvas.getContext('2d');
+   function load(a){
+    packets=a.parts.map(part=>{
+     const p=unpack(part,false);
+     return {...p,xy:new Float32Array(p.v.length)};
+    });
+   }
+   function draw(asset,j,w,h,sz,B){
+    if(!img||img.width!==w||img.height!==h){
+     img=ctx.createImageData(w,h);zbuf=new Float32Array(w*h);
+    }else img.data.fill(0);
+    zbuf.fill(-Infinity);
+    const buf=img.data,O=asset.center;
     for(const p of packets){
-
-     const M=p.T?p.T.subarray(16*j,16*j+16):I,V=p.v,F=p.f,C=palette[p.c],xy=new Float32Array(V.length);
+     const M=p.T?p.T.subarray(16*j,16*j+16):I,V=p.v,F=p.f,C=palette[p.c],xy=p.xy;
      for(let i=0;i<V.length;i+=3){
       let a=V[i],b=V[i+1],c=V[i+2],x=M[0]*a+M[4]*b+M[8]*c+M[12]-O[0],y=M[1]*a+M[5]*b+M[9]*c+M[13]-O[1],z=M[2]*a+M[6]*b+M[10]*c+M[14]-O[2];
       xy[i]=w/2+sz*(B[0]*x+B[3]*y+B[6]*z);xy[i+1]=h/2-sz*(B[1]*x+B[4]*y+B[7]*z);xy[i+2]=sz*(B[2]*x+B[5]*y+B[8]*z)
@@ -125,17 +144,22 @@
       let a=3*F[i],b=3*F[i+1],c=3*F[i+2],x=xy[a],y=xy[a+1],z=xy[a+2],l=xy[b]-x,m=xy[b+1]-y,n=xy[b+2]-z,u=xy[c]-x,v=xy[c+1]-y,r=xy[c+2]-z;
       let det=l*v-m*u;if(Math.abs(det)<1e-6)continue;
       let x0=Math.max(0,Math.ceil(Math.min(x,x+l,x+u))),x1=Math.min(w-1,Math.floor(Math.max(x,x+l,x+u))),y0=Math.max(0,Math.ceil(Math.min(y,y+m,y+v))),y1=Math.min(h-1,Math.floor(Math.max(y,y+m,y+v)));
-      let nx=(m*r-n*v)/det,ny=(l*r-n*u)/det;
-      let t=.6+.57*Math.max(0,(-.55*nx+.82*ny+.66)/Math.hypot(nx,ny,1))+.16*Math.max(0,(.85*nx+.23)/Math.hypot(nx,ny,1));
+      if(x0>x1||y0>y1)continue;
+      let t=0;
       for(let Y=y0;Y<=y1;Y++)for(let X=x0;X<=x1;X++){
        let aa=((X-x)*v-(Y-y)*u)/det,bb=((Y-y)*l-(X-x)*m)/det;if(aa<0||bb<0||aa+bb>1)continue;
        let pos=Y*w+X,D=z+aa*n+bb*r;if(D<=zbuf[pos])continue;zbuf[pos]=D;pos*=4;
+       if(!t){
+        const nx=(m*r-n*v)/det,ny=(l*r-n*u)/det,len=Math.hypot(nx,ny,1);
+        t=.6+.57*Math.max(0,(-.55*nx+.82*ny+.66)/len)+.16*Math.max(0,(.85*nx+.23)/len);
+       }
        buf[pos]=255*C[0]*t+6;buf[pos+1]=255*C[1]*t+10;buf[pos+2]=255*C[2]*t+14;buf[pos+3]=255
       }
      }
     }
     ctx.putImageData(img,0,0)
-   }}
+   }
+   return {load,draw,limit:1.25}
   }
 
 
@@ -159,7 +183,8 @@
     '</div><div class="ml-notes"><div class="ml-legend"></div><span class="ml-how"></span></div>';
   const slider=$('#ml-time'), play=$('.ml-play'), grid=$('.ml-grid'), message=$('.ml-message');
   const cache=new Map();
-  let phase='loading';
+  let phase='loading',valuesDirty=false,measure=true;
+  const progress=$('.ml-progress'),index=$('.ml-index'),previous=$('.ml-previous'),next=$('.ml-next');
   root.setAttribute('role','group');
   const panels=Object.entries(roles).map(([role,name])=>{
     const host=document.createElement('div');
@@ -181,7 +206,7 @@
   });
 
   function focusPanel(target) {
-    focus=target;
+    measure=true;focus=target;
     grid.classList.toggle('ml-solo',!!target);
     for(const p of panels){
       p.host.hidden=!!target&&p!==target;
@@ -194,6 +219,9 @@
     }
     $('.ml-orbit span').textContent=target?tr('Drag to rotate','拖动旋转'):tr('Drag to rotate all views','拖动模型可同步旋转');
     redraw();
+  }
+  function resize(){
+    measure=true;redraw();
   }
   function redraw() {
     if (!drawing && active && visible && !document.hidden) drawing=requestAnimationFrame(draw);
@@ -236,7 +264,7 @@
     });
     c.addEventListener('webglcontextlost',e=>{e.preventDefault();p.renderer=null;});
     c.addEventListener('webglcontextrestored',()=>{
-      if(p.asset){initRenderer(p);redraw();}
+      if(p.asset){initRenderer(p);resize();}
     });
   }
   function initRenderer(p) {
@@ -304,7 +332,7 @@
         row.addEventListener('click',()=>{pause(); seek(track.onset);});
       }
       p.tracks.append(row);
-      return {track,row,label};
+      return {track,row,label,caption:row.querySelector('.ml-label')};
     });
   }
   function showEvents() {
@@ -368,7 +396,8 @@
     const loading=phase==='loading';
     root.setAttribute('aria-busy',String(loading));
     message.hidden=phase==='ready';
-    if(loading)message.textContent=tr('Loading 3D models…','正在加载三维模型…');
+    grid.hidden=phase!=='ready';
+    if(loading)message.textContent=tr('Loading models · ','正在加载模型 · ')+objects[key][+zh]+'…';
     if(phase==='error'){
       message.innerHTML='<span>'+tr('Unable to load these models.','无法加载模型。')+'</span>'+button('retry',tr('Retry','重试'));
       $('.ml-retry').onclick=()=>choose(key);
@@ -381,43 +410,60 @@
     redraw();
   }
   function updateValues() {
-    const ratio=frame+'%';
-    $('.ml-progress').textContent=ratio;
-    $('.ml-index').textContent=tr('Pose ','姿态 ')+(frame+1)+' / 101';
-    slider.value=frame;
-    slider.setAttribute('aria-valuetext',ratio+' · '+$('.ml-index').textContent);
-    root.style.setProperty('--ml-time',ratio);
-    root.style.setProperty('--ml-cursor',(100*(frame+.5)/101)+'%');
+    valuesDirty=false;
+    const ratio=frame+'%',pose=tr('Pose ','姿态 ')+(frame+1)+' / 101';
+    progress.textContent=ratio;
+    index.textContent=pose;
+    if(slider.valueAsNumber!==frame)slider.value=frame;
+    slider.setAttribute('aria-valuetext',ratio+' · '+pose);
+    slider.style.setProperty('--ml-time',ratio);
     if(!active)return;
-    $('.ml-previous').disabled=frame===0;
-    $('.ml-next').disabled=frame===100;
+    previous.disabled=frame===0;
+    next.disabled=frame===100;
     for(const b of root.querySelectorAll('[data-onset]'))b.classList.toggle('ml-here',frame===+b.dataset.onset);
+    const cursor=(100*(frame+.5)/101)+'%';
     const mm=x=>x==null?'—':Number(x).toFixed(2)+' mm';
     const deg=x=>x==null?'—':Number(x).toFixed(1)+'°';
     for(const p of panels){
       const a=p.asset;
       if(!a)continue;
+      p.tracks.style.setProperty('--ml-cursor',cursor);
       p.numbers[0].textContent=key==='drawer'?mm(a.x[frame]):deg(a.x[frame]);
       p.numbers[1].textContent=key==='chair'?deg(a.leg[frame]):key==='garlic-press'?deg(a.metric[frame]):mm(a.metric[frame]);
       p.host.classList.toggle('ml-overlap',p.tests.some(({track})=>!!track.cross[frame]));
-      for(const {track,row} of p.tests){
-        const hit=!!track.cross[frame];
-        row.classList.toggle('ml-current',hit);
-        row.querySelector('.ml-label').setAttribute('aria-label',hit?tr('Crossing at this pose','当前姿态出现穿插'):tr('No crossing at this pose','当前姿态未见穿插'));
+      for(const test of p.tests){
+        const hit=!!test.track.cross[frame];
+        if(hit===test.hit)continue;
+        test.hit=hit;
+        test.row.classList.toggle('ml-current',hit);
+        test.caption.setAttribute('aria-label',hit?tr('Crossing at this pose','当前姿态出现穿插'):tr('No crossing at this pose','当前姿态未见穿插'));
       }
     }
   }
   function draw(){
     drawing=0;
     if(!active||!visible||document.hidden)return;
+    if(measure){
+      for(const p of panels){
+        if(!p.asset||!p.renderer||p.host.hidden)continue;
+        const density=Math.min(Math.max(window.devicePixelRatio||1,1.3),p.renderer.limit);
+        p.w=Math.max(1,Math.round(p.canvas.clientWidth*density));
+        p.h=Math.max(1,Math.round(p.canvas.clientHeight*density));
+      }
+      measure=false;
+    }
+    if(valuesDirty)updateValues();
+    const {B:V,width,height}=camera();
     for(const p of panels){
-      const a=p.asset;
-      if(!a || !p.renderer || p.host.hidden)continue;
-      p.renderer.draw(a,frame);
+      const {asset:a,canvas,w,h}=p;
+      if(!a||!p.renderer||p.host.hidden)continue;
+      if(canvas.width!==w)canvas.width=w;
+      if(canvas.height!==h)canvas.height=h;
+      const sz=Math.min(.92*w/width,.91*h/height)*zoom;
+      p.renderer.draw(a,frame,w,h,sz,V);
       const point=a.loop?.point[frame];
-      p.mark.hidden=!point;
+      if(p.mark.hidden!==!point)p.mark.hidden=!point;
       if(point){
-        const V=view(), w=p.canvas.width, h=p.canvas.height, sz=drawScale(w,h);
         const [x,y,z]=point.map((c,i)=>c-a.center[i]);
         p.mark.style.left=(50+100*sz*(V[0]*x+V[3]*y+V[6]*z)/w)+'%';
         p.mark.style.top=(50-100*sz*(V[1]*x+V[4]*y+V[7]*z)/h)+'%';
@@ -425,8 +471,9 @@
     }
   }
   function seek(next) {
-    frame=clamp(Math.round(next),0,100);
-    updateValues(); redraw();
+    const value=clamp(Math.round(next),0,100);
+    if(frame===value)return;
+    frame=value;valuesDirty=true;redraw();
   }
   function pause(){
     if(!playing)return;
@@ -462,8 +509,10 @@
   $('.ml-reset').onclick=cameraHome;
   $('.ml-minus').onclick=()=>magnify(1/1.2);
   $('.ml-plus').onclick=()=>magnify(1.2);
-  root.querySelectorAll('[data-model]').forEach(el=>el.onclick=()=>{
-    if(key!==el.dataset.model)choose(el.dataset.model);
+  root.querySelectorAll('[data-model]').forEach(el=>{
+    const id=el.dataset.model;
+    el.onclick=()=>{if(key!==id||!ticket||phase==='error')choose(id)};
+    for(const event of ['pointerenter','focus'])el.addEventListener(event,()=>warm(id));
   });
 
   // Preview the measured pose sequence once, using the very same replay and readouts.
@@ -481,15 +530,46 @@
   function touched(){clearTimeout(queuedDemo);previewed=true;automatic=false}
   for(const ev of ['pointerdown','keydown','input','click'])root.addEventListener(ev,touched,{capture:true,passive:true});
   reduced.addEventListener('change',()=>{if(automatic&&reduced.matches)pause()});
-  new IntersectionObserver(([e])=>{
+  if('IntersectionObserver' in window)new IntersectionObserver(([e])=>{
     inGrid=e.intersectionRatio>=.20;
     if(!inGrid&&automatic&&e.intersectionRatio===0){pause();automatic=false}
     maybePreview()
   },{threshold:[0,.01,.2]}).observe(grid);
-  // Classic script payloads keep the viewer usable on file:// without a server.
-  function requestAsset(id) {
-    if(cache.has(id))return cache.get(id);
-    const promise=new Promise((resolve,reject)=>{
+
+  // Lossless pack: little-endian header length, JSON metadata and byte
+  // planes for xyz triples, zigzag-delta indices and 4x4 pose matrices.
+  function decodeMotion(bytes){
+    const header=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint32(0,true);
+    let off=4+header;
+    const data=JSON.parse(new TextDecoder().decode(bytes.subarray(4,off)));
+    function unpackField(size,stride){
+      if(!Number.isInteger(size)||size<=0||size%stride||off+size>bytes.length)throw Error('Invalid motion stream');
+      const field=new Uint8Array(size);
+      for(let i=0;i<stride;i++)for(let j=i;j<size;j+=stride)field[j]=bytes[off++];
+      return field.buffer;
+    }
+    for(const model of Object.values(data))for(const part of model.parts){
+      part.v=new Float32Array(unpackField(part.v,12));
+      const indices=part.i=new Uint16Array(unpackField(part.i,2));
+      let prev=0;
+      for(let k=0;k<indices.length;k++){
+        const z=indices[k];
+        indices[k]=prev=(prev+((z>>>1)^-(z&1)))&65535;
+      }
+      if(part.t)part.t=new Float32Array(unpackField(part.t,64));
+    }
+    if(off!==bytes.length)throw Error('Extra motion bytes');
+    return data;
+  }
+  async function packedAsset(id,priority){
+    const response=await fetch(new URL(id+'.bin',folder),{priority});
+    if(!response.ok||!response.body)throw Error(id);
+    const stream=response.body.pipeThrough(new DecompressionStream('gzip'));
+    return decodeMotion(new Uint8Array(await new Response(stream).arrayBuffer()));
+  }
+  // Classic script payloads also work in offline previews and older browsers.
+  function scriptAsset(id){
+    return new Promise((resolve,reject)=>{
       const script=document.createElement('script');
       script.src=new URL(id+'.js',folder).href;
       script.async=true;
@@ -501,8 +581,19 @@
       script.onerror=()=>{script.remove(); reject(new Error(id));};
       document.head.append(script);
     });
+  }
+  function requestAsset(id,priority='auto'){
+    if(cache.has(id))return cache.get(id);
+    const packed=folder.protocol!=='file:'&&'DecompressionStream' in window;
+    const promise=packed?packedAsset(id,priority).catch(()=>scriptAsset(id)):scriptAsset(id);
     cache.set(id,promise);
+    promise.catch(()=>cache.delete(id));
     return promise;
+  }
+  function warm(id){
+    if(!document.hidden&&!navigator.connection?.saveData&&Object.hasOwn(objects,id)&&!cache.has(id)){
+      requestAsset(id,'low');
+    }
   }
   let ticket=0;
   async function choose(id){
@@ -515,19 +606,24 @@
       const data=await requestAsset(id);
       if(latest!==ticket)return;
       scale=Math.max(...Object.values(data).map(a=>Math.hypot(...a.size)));
+      let start=performance.now();
       for(const p of panels){
         p.asset=data[p.role]||null;
         if(p.asset){
-          // Yield a frame between panel uploads.
-          if(p!==panels[0])await new Promise(resolve=>requestAnimationFrame(resolve));
+          // Yield during context creation and large uploads, but reuse warm
+          // renderers without a fixed three-frame wait on every tab change.
+          if(p!==panels[0]&&(!p.renderer||performance.now()-start>5)){
+            await new Promise(resolve=>requestAnimationFrame(resolve));
+            start=performance.now();
+          }
           if(latest!==ticket)return;
           initRenderer(p)
         }
       }
       active=data;phase='ready';
     }catch(err){
-      cache.delete(id);
       if(latest!==ticket)return;
+      cache.delete(id);
       active=null; phase='error';
       for(const p of panels)p.asset=null;
     }
@@ -549,17 +645,39 @@
     localize();
   });
   document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();else redraw()});
-  window.addEventListener('resize',redraw);
-  if('ResizeObserver' in window)new ResizeObserver(redraw).observe(grid);
+  window.addEventListener('resize',resize);
+  if('ResizeObserver' in window)new ResizeObserver(resize).observe(grid);
   localize();
   if('IntersectionObserver' in window){
+    // Only prefetch after reaching Compare, away from the intro and workshop.
+    const compare=document.getElementById('compare');
+    if(compare){
+      const approaching=new IntersectionObserver(entries=>{
+        if(entries.some(e=>e.isIntersecting)){
+          approaching.disconnect();
+          if(!ticket)warm('scissors');
+        }
+      });
+      approaching.observe(compare);
+      for(const event of ['pointerover','focusin'])compare.addEventListener(event,e=>{
+        const link=e.target.closest('a[href="#motion"][data-route]');
+        if(link)warm(link.dataset.route);
+      });
+    }
+    for(const link of document.querySelectorAll('a[href="#motion"]:not([data-route])')){
+      link.addEventListener('pointerdown',()=>warm(key),{passive:true});
+    }
     let initTimer;
     new IntersectionObserver(entries=>{
       clearTimeout(initTimer);
       visible=entries.at(-1).isIntersecting;
+      root.toggleAttribute('data-near',visible);
       if(!visible){pause();return}
-      if(!ticket)initTimer=setTimeout(()=>{if(visible&&!ticket)choose(key)},150);
+      if(!ticket){
+        warm(key);
+        initTimer=setTimeout(()=>{if(visible&&!ticket)choose(key)},60);
+      }
       else redraw()
-    },{rootMargin:'280px 0px'}).observe(root);
-  }else{visible=true;choose(key)}
+    },{rootMargin:navigator.connection?.saveData?'0px':'0px 0px 850px'}).observe(root);
+  }else{visible=true;root.toggleAttribute('data-near',true);choose(key)}
 })();

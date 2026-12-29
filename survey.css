@@ -188,6 +188,9 @@ dialog::backdrop{background:#040a12aa;backdrop-filter:blur(8px)}
  radial-gradient(ellipse at 50% 42%,#253e50,#142536 54%,#0a1420 95%);
  border-block:1px solid #ffffff0a
 }
+/* The backdrop filter is static. Clip a separate layer as the divider moves. */
+#compare-ui .cmp-layer{position:absolute;inset:0;pointer-events:none;contain:layout paint}
+#compare-ui .cmp-stage.in-view[data-mode=split] .cmp-layer{will-change:clip-path}
 #compare-ui .cmp-img{
  display:block;position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:100%;
  object-fit:contain;pointer-events:none;margin:0;box-shadow:none;border:0;border-radius:0;padding:12px;
@@ -407,10 +410,15 @@ dialog::backdrop{background:#040a12aa;backdrop-filter:blur(8px)}
 #motion-lab .ml-absent svg { width:26px;height:26px;stroke:#93a7b9;stroke-width:1.25;margin-bottom:13px }
 #motion-lab .ml-absent strong { font-size:14px;line-height:1.3;font-weight:600;color:var(--ml-ink);margin:0 0 7px }
 #motion-lab .ml-absent span { font-size:12px;line-height:1.5;max-width:22ch }
-#motion-lab .ml-message { position:absolute;inset:0 0 62px;z-index:1;display:flex;gap:9px;align-items:center;justify-content:center;background:var(--ml-paper);text-align:center;color:var(--ml-muted) }
+/* Keep the model grid's approximate footprint while the request is in flight. */
+#motion-lab .ml-message { min-height:calc(18.4cqw + 255px);display:flex;gap:9px;align-items:center;justify-content:center;background:var(--ml-paper);text-align:center;color:var(--ml-muted) }
+#motion-lab[aria-busy="true"] .ml-message::before { content:"";width:16px;height:16px;border:2px solid var(--ml-line);border-top-color:var(--ml-accent);border-radius:50% }
+@media(prefers-reduced-motion:no-preference) {
+  #motion-lab[data-near][aria-busy="true"] .ml-message::before { animation:ml-loading .85s linear infinite }
+}
+@keyframes ml-loading { to { transform:rotate(1turn) } }
 #motion-lab .ml-message:not([hidden]) + .ml-control { margin-top:1px }
 #motion-lab .ml-retry { text-decoration:underline;text-underline-offset:3px;color:var(--ml-hot) }
-#motion-lab .ml-grid:has(+ .ml-message:not([hidden])) { min-height:clamp(310px,36cqw,460px) }
 #motion-lab .ml-control { margin-top:1px;background:var(--ml-paper);padding:13px 17px;gap:12px }
 #motion-lab .ml-play { min-width:84px;min-height:36px;padding:6px 11px;background:var(--ml-accent);color:#181918;font-size:13px;font-weight:650 }
 #motion-lab .ml-play svg { fill:currentColor;stroke:none;width:16px;height:16px }
@@ -466,6 +474,7 @@ dialog::backdrop{background:#040a12aa;backdrop-filter:blur(8px)}
 #motion-lab .ml-empty{background:repeating-linear-gradient(-45deg,#15222f 0 1px,#101b27 1px 8px)}
 #motion-lab .ml-empty .ml-title{color:#a6b7c8}
 @container motion (max-width:850px) {
+  #motion-lab .ml-message { min-height:calc(59.5cqw + 430px) }
   #motion-lab .ml-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
   #motion-lab .ml-stage { aspect-ratio:1.68/1 }
   #motion-lab[data-object="chair"] .ml-stage { aspect-ratio:1.14/1 }
@@ -482,7 +491,7 @@ dialog::backdrop{background:#040a12aa;backdrop-filter:blur(8px)}
 @container motion (max-width:640px) {
   #motion-lab .ml-tabs svg,#motion-lab .ml-index,#motion-lab .ml-reset span { display:none }
   #motion-lab .ml-view { gap:0 }
-  #motion-lab .ml-grid:has(+ .ml-message:not([hidden])) { min-height:480px }
+  #motion-lab .ml-message { min-height:calc(69cqw + 392px) }
   #motion-lab .ml-data { padding:10px 10px 13px }
   #motion-lab .ml-stage { aspect-ratio:1.45/1 }
   #motion-lab .ml-title { font-size:14px }
@@ -1357,6 +1366,13 @@ html[lang=zh] .folio-copy h2{font-size:clamp(29px,2.85vw,46px)}
  .cover-readout{grid-area:2/3;align-self:start}
  .expand-cover{grid-area:1/3;align-self:end;justify-self:center}
  #cover-source{min-height:24px;min-width:32px;padding:4px}
+}
+
+/* Show the same coat of paint as the viewer's first frame while Three loads. */
+#pipeline.nearby .view[data-stage="2"] #vehicle:empty:before{
+ content:"";position:absolute;inset:0;background:url("assets/coachwork/452.webp") center/contain no-repeat;
+ mask-image:linear-gradient(transparent,#000 9% 89%,transparent),linear-gradient(90deg,transparent,#000 8% 92%,transparent);
+ mask-composite:intersect
 }
 /* chapters.css */
 /* The three asset families are the primary reading path. */

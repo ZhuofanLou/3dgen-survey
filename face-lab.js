@@ -30,15 +30,36 @@ g.createFaceLab=function(host){
  const reset=()=>({smile:52,light:-42,yaw:-17});
  let state=reset(),w=0,h=0,scale=0,cx,cy,cosY,sinY,request=0,alive=true,drag=null,zh=false,expr=.52;
  const t=(a,b)=>zh?b:a;
- let quality='still',step=1,needsSize=true;
+ let quality='still',step=1;
  function setQuality(mode){
   const next=mode==='auto'||mode==='drag'?mode:'still';
   if(!alive||quality===next)return;
   quality=next;step=next==='still'?1:next==='auto'?2:3;
   invalidate()
  }
+ // The page can consume a queued draw in its own animation frame. Standalone
+ // controls still coalesce pointer events, and hidden views retain only state.
+ let enabled=true,pending=false;
  function invalidate(){
-  if(alive&&!request)request=requestAnimationFrame(()=>{request=0;paint()})
+  if(!alive)return;
+  pending=true;
+  if(enabled&&!request&&!(w<5||h<=9))request=requestAnimationFrame(frame)
+ }
+ function frame(){
+  request=0;
+  if(!enabled||!pending||!alive)return;
+  pending=false;paint()
+ }
+ function flushFrame(){
+  if(!request)return;
+  cancelAnimationFrame(request);frame()
+ }
+ function setVisible(on){
+  if(!alive||enabled===on)return;
+  if(on)prepare(false);
+  enabled=on;
+  if(!enabled){cancelAnimationFrame(request);request=0}
+  else if(pending)invalidate()
  }
  function sync(){
   controls.forEach(({bar,out},i)=>{
@@ -225,7 +246,15 @@ g.createFaceLab=function(host){
     expr=.5;const q=position(u,v);
     d[a+14]=q[2];d[a+15]=q[5];
     expr=1;const r=position(u,v);
-    d[a+16]=r[2];d[a+17]=r[5]
+    d[a+16]=r[2];d[a+17]=r[5];
+    // The sculpt and all three expression targets are bilaterally symmetric.
+    // The opposite half only changes the signs of x and the wire displacement.
+    if(i<nx/2){
+     const b=a+(nx-2*i)*pitch;
+     d[b+5]=(nx-i)/6-(p[4]||0);d[b+6]=d[a+6];d[b+7]=d[a+7];
+     d[b+8]=-d[a+8];d[b+9]=d[a+9];d[b+10]=d[a+10];
+     for(let k=12;k<18;k++)d[b+k]=d[a+k]
+    }
    }
    expr=saved
   }
@@ -281,8 +310,9 @@ g.createFaceLab=function(host){
    const [r,back,z]=profile[Math.round(v*144)],x=r*cos(u*PI);
    return [x,221*v,(back+z)/2-(z-back)*.5*sin(u*PI),1,0,.73*sin(v*2*PI)]
   },.56);
+  const body=Array.from({length:61},(_,i)=>section(torso,148+194*(i/60)));
   patch(120,60,(u,v)=>{
-   const y=148+194*v,[r,back,front]=section(torso,y),a=(u-.5)*2*PI,x=r*sin(a);
+   const y=148+194*v,[r,back,front]=body[round(v*60)],a=(u-.5)*2*PI,x=r*sin(a);
    const z=(back+front)/2+(front-back)*.5*cos(a)+3*bell((abs(x)-(250-y)*.5-9)/5);
    return [x,y,z,.45+.53*smooth((y-203)/68)]
   },.65);
@@ -296,6 +326,36 @@ g.createFaceLab=function(host){
   }
  }
 
+ // The preceding chapter can prepare the rotating mesh while idle. Do not
+ // allocate a canvas backing store, shade pixels or touch layout in this pass.
+ const idle=typeof g.requestIdleCallback==='function'&&typeof g.cancelIdleCallback==='function';
+ let warmJob=null,warmMesh=0,warmRow=0,warmed=false;
+ function prepare(on=true){
+  if(!on||!alive||enabled||document.hidden||warmed){
+   if(warmJob!==null){
+    if(idle)g.cancelIdleCallback(warmJob);else clearTimeout(warmJob);
+    warmJob=null
+   }
+   return
+  }
+  if(warmJob===null)warmJob=idle?g.requestIdleCallback(warmSlice):setTimeout(warmSlice,36)
+ }
+ function warmSlice(deadline){
+  warmJob=null;
+  if(!alive||enabled||document.hidden||warmed)return;
+  const end=performance.now()+(deadline?2:1);
+  if(!meshes.length)makeMeshes();
+  while(warmMesh<meshes.length&&performance.now()<end&&(!deadline||deadline.timeRemaining()>1)){
+   const {d,nx,ny,pitch,init}=meshes[warmMesh];
+   for(let i=0,a=warmRow*(nx+1)*pitch;i<=nx;i+=2,a+=pitch*2){
+    if(!d[a+7])init(a,i,warmRow)
+   }
+   warmRow+=2;
+   if(warmRow>ny){warmMesh++;warmRow=0}
+  }
+  warmed=warmMesh===meshes.length;
+  if(!warmed)prepare()
+ }
  function visible(p){
   const k=round((p[1]-originY)*dpr)*rowStride+round((p[0]-originX)*dpr);
   return p[2]>=depth[k]-3.6
@@ -414,7 +474,6 @@ g.createFaceLab=function(host){
   circle(p,3.5*r,'#f0fcff',sky,1);circle(p,6.7*r,null,sky+'aa',.8);ctx.restore()
  }
  function paint(){
-  if(needsSize){w=canvas.clientWidth;h=canvas.clientHeight;needsSize=false}
   if(w<5||h<=9)return;
   // The vector overlay stays sharp. Only rasterize the rectangle containing
   // the bust, with a bounded moving resolution and full detail once settled.
@@ -441,18 +500,26 @@ g.createFaceLab=function(host){
   pixels.fill(0,0,rowStride*H*4);depth.fill(-1e4,0,rowStride*H);
   if(!meshes.length)makeMeshes();
   for(const mesh of meshes)drawPatch(mesh);
+  if(step<=2)warmed=true;
   lc.putImageData(buffer,0,0,0,0,W,H);
   ctx.drawImage(layer,0,0,W,H,originX,originY,W/dpr,H/dpr);
   used=0;features();markers()
  }
  const ro=new ResizeObserver(([entry])=>{
-  if(!entry||round(entry.contentRect.width)!==w||round(entry.contentRect.height)!==h){
-   needsSize=true;invalidate()
+  if(!alive||!entry)return;
+  const width=round(entry.contentRect.width),height=round(entry.contentRect.height);
+  if(width===w&&height===h)return;
+  w=width;h=height;
+  if(!w&&!h){
+   // A hidden tab keeps its sculpt, but releases the large pixel surfaces.
+   canvas.width=canvas.height=layer.width=layer.height=1;
+   buffer=depth=pixels=null
   }
+  invalidate()
  });ro.observe(canvas);
  lang();
- return {lang,showProgress,setQuality,destroy(){
-  alive=false;cancelAnimationFrame(request);ro.disconnect();root.remove();
+ return {lang,showProgress,setQuality,setVisible,flushFrame,prepare,destroy(){
+  prepare(false);alive=false;cancelAnimationFrame(request);ro.disconnect();root.remove();
   points.length=meshes.length=0;pixels=buffer=depth=null;
   canvas.width=layer.width=canvas.height=layer.height=0
  }}
