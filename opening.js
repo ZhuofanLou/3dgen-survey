@@ -27,7 +27,9 @@
   const start=nav?.responseStart||0;
   const elapsed=(nav?.responseEnd||performance.now())-start;
   const mbps=inlineBytes*8/(1000*elapsed);
-  return start&&elapsed>0&&mbps<3.8?'cover':'hd'
+  // The native-size continuation averages 4.69 Mb/s and briefly peaks near
+  // 7.85 Mb/s. Reserve room for pending scripts and for bursts in the scan.
+  return start&&elapsed>0&&mbps<6.4?'cover':'hd'
  }
  let source,buffer,objectURL,finished=false,live=true,remote=false,changed=false,active=true;
  function play(){
@@ -110,7 +112,7 @@
   queue.push({bytes,tail:false});
   if(canStream){
    flush();
-   if(inlineBytes>=520000&&(nextSize()==='hd'||inlineBytes>=780000))warmTail();
+   if(inlineBytes>=520000&&(nextSize()==='hd'||inlineBytes>=690000))warmTail();
    if(last)continueFilm()
   }else if(last){
    // Local file previews and browsers without MediaSource still play the first
